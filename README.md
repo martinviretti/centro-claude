@@ -1,0 +1,93 @@
+# Centro de comando de Claude Code
+
+Un `/doctor` con tablero: un plugin de Claude Code que audita tu configuración entera, te muestra su estado en un panel local y te recomienda qué mejorar según la documentación oficial de Anthropic y según cómo trabajás vos.
+
+> **In English:** a Claude Code plugin that audits your whole setup (skills, plugins, agents, hooks, permissions, MCP, CLAUDE.md), scores it against Anthropic's official best practices, opens a local dashboard to fix things with one click, and tailors recommendations to your work profile through a short interview. It runs on your own Claude Code account (`claude -p`), reads no conversation content or secrets, and checks back weekly in the background.
+
+![Resumen general del tablero](docs/resumen.jpg)
+
+## Qué hace
+
+- **Mide todo tu Claude Code, en solo lectura:** skills, plugins, agentes, hooks, conectores, permisos, cada CLAUDE.md global y de proyecto, y cómo usaste todo eso en tus últimas 50 sesiones. De las sesiones solo cuenta nombres de herramientas; nunca lee lo que hablaste.
+- **Lo compara con las buenas prácticas oficiales:** 35 prácticas, más de la mitad medidas en forma automática, cada una con el link a la página oficial. Incluye lo nuevo de diciembre de 2026: reglas `deny` en vez de "nunca" en CLAUDE.md, modo auto con `autoMode` bien configurado, reglas `allow` amplias, hooks `Stop` como verificación obligatoria y `REVIEW.md`.
+- **Te deja actuar desde el tablero:** marcás qué mantener, apagar o arreglar, ves qué cambiaría y lo aplicás. Siempre con copia de respaldo.
+- **Recomienda según tu perfil:** `/centro:entrevista` te hace unas preguntas sobre tu trabajo, y las recomendaciones se ordenan según eso. Por ejemplo, si manejás datos de clientes, pesan más los permisos y la privacidad.
+- **Usa tu cuenta:** el asistente del tablero y las recomendaciones corren con `claude -p` en tu PC. No hay API key ni servidor externo.
+- **Te avisa solo:** una vez por semana mide de nuevo en segundo plano. Si el puntaje bajó o apareció algo en rojo, te lo dice al abrir Claude Code. Si no cambió nada, no dice nada.
+
+![Buenas prácticas comparadas con tu configuración](docs/buenas-practicas.jpg)
+
+## Instalar
+
+Requisitos: Claude Code y Python 3.9 o más nuevo. Solo usa la biblioteca estándar: no hay nada que instalar con pip.
+
+```powershell
+claude plugin marketplace add martinviretti/centro-claude
+```
+
+```powershell
+claude plugin install centro@centro-claude
+```
+
+También se puede desde una sesión con `/plugin`.
+
+## Comandos
+
+| Comando | Qué hace |
+|---|---|
+| `/centro:abrir` | Mide tu Claude Code y abre el tablero en el navegador |
+| `/centro:entrevista` | Te entrevista y guarda tu perfil de trabajo |
+| `/centro:recomendar` | Arma un plan de mejoras priorizado, con links oficiales, y te ayuda a aplicarlo o a crear skills, agentes y hooks a medida |
+
+## Cómo funciona
+
+```
+Claude Code ──/centro:abrir──▶ servidor.py (127.0.0.1, token por sesión)
+                                  │
+         recolectar.py ◀──────────┤  mide en solo lectura
+         aplicar.py    ◀──────────┤  aplica decisiones, con respaldo
+         claude -p     ◀──────────┤  asistente con tu cuenta, solo lectura
+         docs/         ◀──────────┘  documentación oficial, una página por archivo
+hooks/hooks.json ──SessionStart──▶ aviso.py (mide cada 7 días y avisa si empeoró)
+```
+
+| Archivo | Rol |
+|---|---|
+| `plugins/centro/app/recolectar.py` | Relevamiento de solo lectura. De `env` toma solo los nombres de las variables. No lee headers ni tokens de MCP, ni texto de hooks, ni conversaciones. |
+| `plugins/centro/app/servidor.py` | Tablero local: escucha solo en `127.0.0.1` y pide un token por sesión. Guarda los datos en `~/.claude/plugins/data/centro-centro-claude/` y se apaga solo tras 3 horas sin uso. |
+| `plugins/centro/app/aplicar.py` | Aplica lo que decidiste: apaga o prende skills y plugins, y arregla encabezados. Antes valida el JSON y deja respaldo. |
+| `plugins/centro/app/aviso.py` | Hook de inicio de sesión. Tarda milisegundos y nunca falla hacia afuera. |
+| `plugins/centro/app/practicas_base.json` | Las buenas prácticas, en castellano, con su fuente oficial. |
+| `plugins/centro/app/index.html` | El tablero, en un solo archivo y sin dependencias. |
+
+**Por qué la documentación va por archivo y no por MCP.** Algunas empresas bloquean los servidores MCP propios por política. El plugin baja `https://code.claude.com/docs/llms-full.txt`, lo parte en una página por archivo y lo renueva cada 7 días. Así el asistente puede buscar y citar la fuente igual.
+
+## Privacidad
+
+- No sale nada de tu PC salvo lo que ya hace Claude Code con tu cuenta, cuando usás el asistente.
+- No lee el contenido de tus conversaciones, los valores de variables de entorno, los tokens ni el código de tus proyectos.
+- El asistente corre `claude -p` solo con herramientas de lectura (`Read`, `Glob`, `Grep`): no puede editar archivos ni ejecutar comandos. Los cambios los aplica `aplicar.py`, y solo cuando vos lo pedís.
+
+## Deshacer
+
+- **Decisión aplicada:** marcá la contraria y aplicá de nuevo, o restaurá `respaldos/settings-*.json` desde la carpeta de datos.
+- **Encabezado arreglado:** queda un `SKILL.md.bak` al lado del `SKILL.md`.
+- **Desinstalar:** `claude plugin uninstall centro@centro-claude`.
+
+## Pruebas
+
+```powershell
+python pruebas/probar.py
+```
+
+Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y mide sobre ella. También prueba el ciclo completo del aviso semanal. Nunca toca tu Claude Code real. Las capturas de este README salen de esa misma carpeta de ejemplo.
+
+## Limitaciones
+
+- En Windows, el aviso semanal necesita Git Bash o PowerShell 7. Con Windows PowerShell 5.1 solo, el hook no corre (Claude Code puede mostrar un aviso de error del hook) y el resto funciona igual.
+- El tablero está en castellano.
+- No es un producto de Anthropic. Usa la documentación pública y los comandos de Claude Code.
+
+## Licencia
+
+MIT

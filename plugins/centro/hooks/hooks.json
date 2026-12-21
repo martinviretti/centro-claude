@@ -1,0 +1,17 @@
+{
+  "description": "Aviso periódico: una vez por semana mide la configuración en segundo plano (solo lectura) y avisa al abrir Claude Code si el puntaje bajó o apareció algo en rojo.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "py -3 \"${CLAUDE_PLUGIN_ROOT}/app/aviso.py\" || python3 \"${CLAUDE_PLUGIN_ROOT}/app/aviso.py\" || python \"${CLAUDE_PLUGIN_ROOT}/app/aviso.py\" || exit 0",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "centro-claude",
+  "description": "Centro de comando de Claude Code: auditoría, tablero local y recomendaciones según buenas prácticas oficiales",
+  "owner": { "name": "Martín Viretti" },
+  "plugins": [
+    {
+      "name": "centro",
+      "source": "./plugins/centro",
+      "description": "Audita tu Claude Code, abre un tablero local para ordenar skills, plugins y CLAUDE.md, y recomienda mejoras según tu perfil y la documentación oficial"
+    }
+  ]
+}

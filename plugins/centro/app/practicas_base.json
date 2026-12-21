@@ -1,0 +1,485 @@
+{
+ "_nota": "Buenas prácticas oficiales de Anthropic, en castellano. 'chequeo' es la clave que recolectar.py evalúa contra tu configuración; 'manual' si no se puede medir solo. 'para' son los segmentos o prioridades del perfil donde pesa más. 'revisado' es la fecha en que se contrastó con la documentación oficial.",
+ "revisado": "2026-12-19",
+ "fuentes": {
+  "bp": [
+   "Best practices for Claude Code",
+   "https://code.claude.com/docs/en/best-practices"
+  ],
+  "mem": [
+   "How Claude remembers your project",
+   "https://code.claude.com/docs/en/memory"
+  ],
+  "sk": [
+   "Extend Claude with skills",
+   "https://code.claude.com/docs/en/skills"
+  ],
+  "skbp": [
+   "Skill authoring best practices",
+   "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices"
+  ],
+  "sub": [
+   "Create custom subagents",
+   "https://code.claude.com/docs/en/sub-agents"
+  ],
+  "hk": [
+   "Automate actions with hooks",
+   "https://code.claude.com/docs/en/hooks-guide"
+  ],
+  "pm": [
+   "Permission modes",
+   "https://code.claude.com/docs/en/permission-modes"
+  ],
+  "amc": [
+   "Configure auto mode",
+   "https://code.claude.com/docs/en/auto-mode-config"
+  ],
+  "sbx": [
+   "Sandboxing",
+   "https://code.claude.com/docs/en/sandboxing"
+  ],
+  "blog": [
+   "Rethinking Claude Code best practices",
+   "https://claude.dev/blog/rethinking-claude-code-best-practices/"
+  ]
+ },
+ "practicas": [
+  {
+   "id": "md-corto",
+   "area": "Memoria",
+   "titulo": "CLAUDE.md de menos de 200 líneas",
+   "dice": "Cada CLAUDE.md se carga en todas las sesiones: si pasa las 200 líneas ocupa contexto y Claude lo sigue peor.",
+   "fuente": "mem",
+   "ancla": "#write-effective-instructions",
+   "chequeo": "md_200",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "md-no-derivable",
+   "area": "Memoria",
+   "titulo": "Solo lo que Claude no puede deducir del código",
+   "dice": "Si Claude lo encontraría leyendo el repo, no va en CLAUDE.md. Sí van comandos exactos de test, trampas del código y decisiones que no están escritas.",
+   "fuente": "bp",
+   "ancla": "#tell-claude-what-it-cant-see",
+   "chequeo": "manual",
+   "para": [
+    "codigo"
+   ]
+  },
+  {
+   "id": "md-verificable",
+   "area": "Memoria",
+   "titulo": "Instrucciones verificables y el comando de test",
+   "dice": "\"Corré npm test antes de commitear\" en vez de \"testeá tus cambios\". El comando de test es la línea más útil de un CLAUDE.md.",
+   "fuente": "mem",
+   "ancla": "#write-effective-instructions",
+   "chequeo": "md_test",
+   "para": [
+    "codigo"
+   ]
+  },
+  {
+   "id": "md-mayusculas",
+   "area": "Memoria",
+   "titulo": "Sin IMPORTANTE ni MAYÚSCULAS",
+   "dice": "El énfasis hace que Claude sobreaplique la regla. Si una línea se ignora, el archivo es muy largo o esa regla tendría que ser un hook o una regla deny.",
+   "fuente": "bp",
+   "ancla": "#what-you-can-stop-doing",
+   "chequeo": "md_mayus",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "md-porque",
+   "area": "Memoria",
+   "titulo": "Cada regla con su porqué",
+   "dice": "Una regla con su motivo (\"usá pnpm: el lockfile es de pnpm\") deja que Claude la aplique con criterio en casos que no previste. Sin motivo, la sigue a ciegas o la ignora.",
+   "fuente": "blog",
+   "ancla": "",
+   "chequeo": "manual",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "md-audit",
+   "area": "Memoria",
+   "titulo": "Auditar con /doctor prompt-audit",
+   "dice": "Marca instrucciones escritas para modelos viejos, rutas que ya no existen y reglas que se contradicen entre archivos. Correlo después de cambiar de modelo o cada tanto.",
+   "fuente": "bp",
+   "ancla": "",
+   "chequeo": "manual",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "md-local",
+   "area": "Memoria",
+   "titulo": "Preferencias personales en CLAUDE.local.md",
+   "dice": "Lo que es solo tuyo va en CLAUDE.local.md (en .gitignore), no en el CLAUDE.md que comparte el equipo.",
+   "fuente": "mem",
+   "ancla": "",
+   "chequeo": "manual",
+   "para": [
+    "codigo"
+   ]
+  },
+  {
+   "id": "md-reglas-path",
+   "area": "Memoria",
+   "titulo": "Reglas por carpeta con .claude/rules",
+   "dice": "Un archivo en .claude/rules con 'paths:' se carga solo cuando Claude trabaja en esos archivos. Los @imports ordenan pero no ahorran contexto.",
+   "fuente": "mem",
+   "ancla": "#path-specific-rules",
+   "chequeo": "manual",
+   "para": [
+    "codigo"
+   ]
+  },
+  {
+   "id": "sk-cuando",
+   "area": "Skills",
+   "titulo": "La descripción dice qué hace y cuándo usarla",
+   "dice": "Claude elige la skill solo por su descripción: tiene que decir qué hace y en qué situación, con el caso principal primero.",
+   "fuente": "sk",
+   "ancla": "",
+   "chequeo": "sk_cuando",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "sk-largo-desc",
+   "area": "Skills",
+   "titulo": "Descripción de hasta 1.024 caracteres",
+   "dice": "La descripción tiene un máximo de 1.024 caracteres, y en la lista se corta a 1.536 contando when_to_use.",
+   "fuente": "skbp",
+   "ancla": "",
+   "chequeo": "sk_1024",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "sk-tercera",
+   "area": "Skills",
+   "titulo": "Descripción en tercera persona",
+   "dice": "\"Procesa planillas y genera informes\", no \"Te ayudo a...\" ni \"Podés usar...\".",
+   "fuente": "skbp",
+   "ancla": "",
+   "chequeo": "sk_tercera",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "sk-500",
+   "area": "Skills",
+   "titulo": "SKILL.md de menos de 500 líneas",
+   "dice": "El cuerpo es un resumen que enlaza a archivos de referencia (a un solo nivel). Los detalles van aparte y se leen solo si hacen falta.",
+   "fuente": "skbp",
+   "ancla": "#progressive-disclosure-patterns",
+   "chequeo": "sk_500",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "sk-efectos",
+   "area": "Skills",
+   "titulo": "Skills con efectos solo a mano",
+   "dice": "Las que publican, mandan o despliegan llevan disable-model-invocation: true, así Claude no las dispara solo.",
+   "fuente": "sk",
+   "ancla": "#control-who-invokes-a-skill",
+   "chequeo": "sk_efectos",
+   "para": [
+    "seguridad",
+    "automatizacion"
+   ]
+  },
+  {
+   "id": "sk-sin-uso",
+   "area": "Skills",
+   "titulo": "Nada prendido que no uses",
+   "dice": "Cada skill, plugin o servidor prendido suma a la lista que Claude lee en cada sesión, aunque no lo uses.",
+   "fuente": "bp",
+   "ancla": "#connect-the-tools-claude-needs",
+   "chequeo": "sin_uso",
+   "para": [
+    "todos"
+   ]
+  },
+  {
+   "id": "sk-evals",
+   "area": "Skills",
+   "titulo": "Probar las skills con casos reales",
+   "dice": "Armá tres evaluaciones antes de escribir mucha documentación y compará con y sin la skill, en distintos modelos.",
+   "fuente": "skbp",
+   "ancla": "#evaluate-and-iterate-on-a-skill",
+   "chequeo": "manual",
+   "para": [
+    "docs",
+    "meta"
+   ]
+  },
+  {
+   "id": "sub-modelo",
+   "area": "Subagentes",
+   "titulo": "Un modelo más barato para tareas simples",
+   "dice": "Si no se indica, el subagente usa tu mismo modelo. Para trabajo simple conviene model: haiku o sonnet.",
+   "fuente": "sub",
+   "ancla": "#choose-a-model",
+   "chequeo": "sub_modelo",
+   "para": [
+    "costo"
+   ]
+  },
+  {
+   "id": "sub-tools",
+   "area": "Subagentes",
+   "titulo": "Herramientas mínimas por agente",
+   "dice": "Un revisor de solo lectura con tools: Read, Grep, Glob. Claude Code lo hace cumplir; un prompt no.",
+   "fuente": "bp",
+   "ancla": "#change-a-default",
+   "chequeo": "sub_tools",
+   "para": [
+    "seguridad",
+    "codigo"
+   ]
+  },
+  {
+   "id": "sub-cuando",
+   "area": "Subagentes",
+   "titulo": "Subagentes para tareas que inundan el contexto",
+   "dice": "Sirven para búsquedas o tareas laterales cuya salida no vas a reutilizar. El ida y vuelta conviene en la conversación principal.",
+   "fuente": "sub",
+   "ancla": "",
+   "chequeo": "manual",
+   "para": [
+    "codigo",
+    "investigacion"
+   ]
+  },
+  {
+   "id": "ctx-clear",
+   "area": "Sesiones",
+   "titulo": "/clear entre tareas que no tienen que ver",
+   "dice": "Después de dos correcciones fallidas, /clear y un prompt mejor, en vez de una tercera corrección.",
+   "fuente": "bp",
+   "ancla": "#steer-the-session",
+   "chequeo": "ctx_clear",
+   "para": [
+    "todos",
+    "costo"
+   ]
+  },
+  {
+   "id": "ctx-compact",
+   "area": "Sesiones",
+   "titulo": "/compact con foco",
+   "dice": "Por ejemplo \"/compact quedate con los cambios de la API y los comandos de test\". /usage muestra en qué se van los tokens.",
+   "fuente": "bp",
+   "ancla": "#change-a-default",
+   "chequeo": "manual",
+   "para": [
+    "costo"
+   ]
+  },
+  {
+   "id": "ver-check",
+   "area": "Verificación",
+   "titulo": "Darle a Claude una prueba que diga pasa o falla",
+   "dice": "Tests, build, linter o captura, y pedir la evidencia: el comando y su salida.",
+   "fuente": "bp",
+   "ancla": "#give-claude-a-check-to-run",
+   "chequeo": "manual",
+   "para": [
+    "codigo",
+    "calidad"
+   ]
+  },
+  {
+   "id": "ver-stop",
+   "area": "Verificación",
+   "titulo": "Chequeo obligatorio con un hook Stop",
+   "dice": "Un hook Stop corre tus pruebas cuando Claude quiere terminar; si fallan (código de salida 2) Claude sigue trabajando. Así la verificación no depende de que se acuerde.",
+   "fuente": "bp",
+   "ancla": "#enforce-the-check-with-a-stop-hook",
+   "chequeo": "stop_hook",
+   "para": [
+    "codigo",
+    "calidad"
+   ]
+  },
+  {
+   "id": "ver-tests-protegidos",
+   "area": "Verificación",
+   "titulo": "Pruebas de aceptación que Claude no puede editar",
+   "dice": "Escribí primero las pruebas que definen \"terminado\" y protegelas con una regla deny de Edit, para que Claude no las ajuste hasta que pasen.",
+   "fuente": "blog",
+   "ancla": "",
+   "chequeo": "manual",
+   "para": [
+    "codigo",
+    "calidad"
+   ]
+  },
+  {
+   "id": "ver-review",
+   "area": "Verificación",
+   "titulo": "Revisión con contexto limpio y REVIEW.md",
+   "dice": "/code-review revisa el cambio en un subagente que no vio tu conversación. Un REVIEW.md en la raíz dice qué mirar y limita los detalles menores.",
+   "fuente": "blog",
+   "ancla": "",
+   "chequeo": "review_md",
+   "para": [
+    "codigo",
+    "calidad"
+   ]
+  },
+  {
+   "id": "ver-especifico",
+   "area": "Verificación",
+   "titulo": "Pedidos específicos",
+   "dice": "Nombrá el archivo, el síntoma y cómo se ve \"arreglado\". Decí qué enfoque preferís cuando importa.",
+   "fuente": "bp",
+   "ancla": "#tell-claude-what-it-cant-see",
+   "chequeo": "manual",
+   "para": [
+    "todos",
+    "calidad"
+   ]
+  },
+  {
+   "id": "ver-effort",
+   "area": "Verificación",
+   "titulo": "La profundidad se regula con /effort",
+   "dice": "\"Pensá bien\" o \"sé exhaustivo\" no hacen falta: el esfuerzo se cambia con /effort.",
+   "fuente": "bp",
+   "ancla": "#what-you-can-stop-doing",
+   "chequeo": "manual",
+   "para": [
+    "costo"
+   ]
+  },
+  {
+   "id": "perm-deny",
+   "area": "Permisos y hooks",
+   "titulo": "Lo que nunca debe pasar, en reglas deny o hooks",
+   "dice": "CLAUDE.md es contexto, no garantía: Claude puede decidir que una regla no aplica. Si algo tiene que cumplirse siempre, va en una regla deny, un hook o un setting administrado, y en CLAUDE.md queda la explicación.",
+   "fuente": "bp",
+   "ancla": "#enforce-the-rules-that-cant-have-exceptions",
+   "chequeo": "perm_deny",
+   "para": [
+    "seguridad",
+    "privacidad"
+   ]
+  },
+  {
+   "id": "perm-auto",
+   "area": "Permisos y hooks",
+   "titulo": "Modo auto con red de seguridad",
+   "dice": "El modo auto es el de inicio y usa un clasificador que puede equivocarse. Lo que no admite excepción va en deny o hooks: una frase en la conversación se puede perder al compactar.",
+   "fuente": "pm",
+   "ancla": "",
+   "chequeo": "perm_auto",
+   "para": [
+    "seguridad",
+    "velocidad"
+   ]
+  },
+  {
+   "id": "perm-secretos",
+   "area": "Permisos y hooks",
+   "titulo": "Secretos bloqueados con deny",
+   "dice": "Read(./.env), llaves y credenciales en permissions.deny. Las reglas deny se aplican antes del clasificador y en todos los modos.",
+   "fuente": "bp",
+   "ancla": "#limit-access-with-permission-rules-and-the-sandbox",
+   "chequeo": "deny_secretos",
+   "para": [
+    "seguridad",
+    "privacidad"
+   ]
+  },
+  {
+   "id": "perm-irreversibles",
+   "area": "Permisos y hooks",
+   "titulo": "Comandos irreversibles frenados",
+   "dice": "Bash(git * --hard*), Bash(git clean *), push --force y borrados recursivos en deny o ask. El modo auto ya bloquea varios, pero es un modelo.",
+   "fuente": "bp",
+   "ancla": "#enforce-the-rules-that-cant-have-exceptions",
+   "chequeo": "deny_irrev",
+   "para": [
+    "seguridad",
+    "codigo"
+   ]
+  },
+  {
+   "id": "auto-defaults",
+   "area": "Permisos y hooks",
+   "titulo": "autoMode conserva \"$defaults\"",
+   "dice": "Si configurás autoMode (en ~/.claude/settings.json, no en el proyecto), cada lista lleva \"$defaults\": sin eso tus entradas reemplazan las reglas de fábrica, como el bloqueo de force push.",
+   "fuente": "amc",
+   "ancla": "",
+   "chequeo": "automode_defaults",
+   "para": [
+    "seguridad",
+    "velocidad"
+   ]
+  },
+  {
+   "id": "allow-limpias",
+   "area": "Permisos y hooks",
+   "titulo": "Sin reglas allow amplias o viejas",
+   "dice": "En modo auto las reglas allow angostas se resuelven antes del clasificador: Bash(python *) deja pasar cualquier script sin que nadie lo mire. Limpiá las de \"no volver a preguntar\" o activá autoMode.classifyAllShell.",
+   "fuente": "amc",
+   "ancla": "",
+   "chequeo": "allow_amplias",
+   "para": [
+    "seguridad"
+   ]
+  },
+  {
+   "id": "sandbox",
+   "area": "Permisos y hooks",
+   "titulo": "Sandbox donde exista",
+   "dice": "/sandbox limita archivos y red de los comandos a nivel sistema operativo, en macOS, Linux y WSL2. En Windows nativo no existe: ahí las reglas deny y los hooks pesan más.",
+   "fuente": "sbx",
+   "ancla": "",
+   "chequeo": "sandbox",
+   "para": [
+    "seguridad",
+    "privacidad"
+   ]
+  },
+  {
+   "id": "hk-pocos",
+   "area": "Permisos y hooks",
+   "titulo": "Pocos hooks, solo para reglas sin excepción",
+   "dice": "Los hooks que son solo preferencias conviene sacarlos. Para bloquear, un hook de comando que sale con código 2.",
+   "fuente": "bp",
+   "ancla": "#choose-who-a-rule-applies-to",
+   "chequeo": "hooks",
+   "para": [
+    "velocidad"
+   ]
+  },
+  {
+   "id": "mcp-off",
+   "area": "Conectores",
+   "titulo": "Apagar los conectores que no usás",
+   "dice": "Los servidores MCP suman nombres e instrucciones al contexto aunque no se usen. Si hay una CLI (como gh), es mejor.",
+   "fuente": "bp",
+   "ancla": "#connect-the-tools-claude-needs",
+   "chequeo": "mcp_off",
+   "para": [
+    "costo",
+    "privacidad"
+   ]
+  }
+ ]
+}

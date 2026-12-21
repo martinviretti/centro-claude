@@ -1,0 +1,388 @@
+"""Servidor local del Centro de comando de Claude Code.
+
+Uso:  python servidor.py --datos DIR [--puerto N] [--no-abrir]
+
+- Solo escucha en 127.0.0.1 y pide un token (va en la URL que abre) para cualquier dato o acción.
+- Guarda todo en DIR (la carpeta de datos del plugin): base.json, conexion.json, respaldos/.
+- Si ya hay uno corriendo para esa carpeta, abre el navegador en ese y termina.
+- Se apaga solo después de 3 horas sin uso, o con el botón "Cerrar tablero".
+Solo usa la biblioteca estándar de Python.
+"""
+import json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.request, webbrowser
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+APP = Path(__file__).resolve().parent
+args = sys.argv[1:]
+def arg(nombre, defecto=None):
+    return args[args.index(nombre) + 1] if nombre in args and args.index(nombre) + 1 < len(args) else defecto
+
+DATOS = Path(arg("--datos") or (Path.home() / ".centro-claude")).expanduser()
+DATOS.mkdir(parents=True, exist_ok=True)
+VISTA = DATOS / "vista"
+BASE_F = DATOS / "base.json"
+INFO_F = DATOS / "servidor.json"
+USR = "data/users/local"
+DOCS_URL = "https://code.claude.com/docs/mcp"
+INACTIVO = 3 * 3600
+SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# ---------- base local: {path: {"data":..., "version": n}} ----------
+lock = threading.Lock()
+try:
+    base = json.loads(BASE_F.read_text("utf-8"))
+except Exception:
+    base = {}
+rev = 1
+ultimo_uso = time.time()
+
+def guardar_base():
+    tmp = BASE_F.with_suffix(".tmp")
+    tmp.write_text(json.dumps(base, ensure_ascii=False), "utf-8")
+    tmp.replace(BASE_F)
+
+def poner(path, data, op="set"):
+    global rev
+    with lock:
+        if op == "delete":
+            base.pop(path, None)
+        else:
+            previo = base.get(path, {}).get("data") if op == "merge" else None
+            nuevo = {**previo, **data} if isinstance(previo, dict) and isinstance(data, dict) else data
+            base[path] = {"data": nuevo, "version": base.get(path, {}).get("version", 0) + 1}
+        rev += 1
+        guardar_base()
+
+# Lo que la página puede escribir. Resumen, config e inventario los escribe solo el servidor.
+ESCRIBIBLE = re.compile(r"^%s/(perfil|analisis|historial|lists/(decisiones|autoeval)/[A-Za-z0-9_.:@ -]{1,120})$" % USR)
+
+# ---------- procesos ----------
+def correr(cmd, timeout=180, entrada=None, cwd=None):
+    r = subprocess.run(cmd, input=entrada, capture_output=True, timeout=timeout, cwd=cwd,
+                       creationflags=SIN_VENTANA, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+def recolectar():
+    salida = DATOS / "conexion.json"
+    code, out, err = correr([sys.executable, str(APP / "recolectar.py"), "--salida", str(salida)], timeout=240)
+    if code != 0:
+        raise RuntimeError((err or out).strip().splitlines()[-1] if (err or out).strip() else "falló el recolector")
+    c = json.loads(salida.read_text("utf-8"))
+    for d in c.get("docs", []):
+        poner(f"{USR}/{d['path']}", d.get("data") or {})
+    n = int(c.get("paginas_inventario") or 0)
+    for p in [k for k in list(base) if k.startswith(USR + "/lists/inventario/p")]:
+        if int(p.rsplit("/p", 1)[1] or 0) >= n:
+            poner(p, None, "delete")
+    # historial: un punto por día, también cuando mide el aviso periódico sin el tablero abierto
+    r = (base.get(f"{USR}/resumen") or {}).get("data") or {}
+    dia = str(r.get("generado", ""))[:10]
+    if dia:
+        h = ((base.get(f"{USR}/historial") or {}).get("data") or {}).get("items") or []
+        punto = {"fecha": dia, "puntaje": int(r.get("puntaje") or 0), "tokens_lista": int(r.get("tokens_lista") or 0)}
+        poner(f"{USR}/historial", {"items": ([x for x in h if x.get("fecha") != dia] + [punto])[-52:]})
+    return out.strip()
+
+def pendientes():
+    res = []
+    for k, v in base.items():
+        if k.startswith(USR + "/lists/decisiones/"):
+            d = v["data"] or {}
+            if d.get("decision") and (not d.get("aplicado") or d.get("decision_aplicada") != d.get("decision")):
+                res.append({"id": k.rsplit("/", 1)[1], "decision": d["decision"], "nombre": d.get("nombre", ""), "tipo": d.get("tipo", "")})
+    return res
+
+def aplicar(prueba):
+    decs = pendientes()
+    if not decs:
+        return "No hay decisiones pendientes."
+    (DATOS / "decisiones.json").write_text(json.dumps(decs, ensure_ascii=False), "utf-8")
+    cmd = [sys.executable, str(APP / "aplicar.py"), str(DATOS / "decisiones.json"), "--datos", str(DATOS)]
+    code, out, err = correr(cmd + (["--prueba"] if prueba else []), timeout=120)
+    if code != 0:
+        raise RuntimeError((err or out).strip()[-400:] or "falló aplicar.py")
+    if not prueba:
+        for a in json.loads((DATOS / "aplicadas.json").read_text("utf-8")):
+            dec = next((d for d in decs if d["id"] == a["id"]), None)
+            if a.get("aplicado") and dec:
+                poner(f"{USR}/lists/decisiones/{a['id']}", {"aplicado": a["aplicado"], "decision_aplicada": dec["decision"], "resultado": a["resultado"]}, "merge")
+        try:
+            recolectar()
+        except Exception as e:
+            out += f"\n(no pude volver a medir: {e})"
+    return out.strip()
+
+# ---------- Claude Code (tu cuenta) ----------
+def _version(t):
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", t or "")
+    return tuple(int(x) for x in m.groups()) if m else ()
+
+def exe_claude():
+    """El Claude Code más nuevo de la PC (PATH, winget, instalador nativo o el de la app de escritorio)."""
+    cands = []
+    for c in [shutil.which("claude"), Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WinGet/Links/claude.exe",
+              Path.home() / ".local/bin/claude.exe", Path.home() / ".local/bin/claude"]:
+        if c and Path(c).exists():
+            try:
+                cands.append((_version(correr([str(c), "--version"], timeout=20)[1]), str(c)))
+            except Exception:
+                pass
+    app = Path(os.environ.get("APPDATA", "")) / "Claude" / "claude-code"
+    if app.is_dir():
+        cands += [(_version(e.parent.parent.name), str(e)) for e in app.glob("*/*/claude.exe")]
+    return max(cands)[1] if cands else None
+
+def armar_vista():
+    """Archivos que Claude lee para responder: tus datos tal como los ve el tablero."""
+    VISTA.mkdir(exist_ok=True)
+    largas = {"i": "id", "t": "tipo", "n": "nombre", "o": "origen", "d": "desc", "e": "estado", "ut": "usos_total",
+              "uu": "ultimo_uso", "uv": "usos_ventana", "k": "tokens", "l": "lineas", "f": "flags", "r": "rec", "p": "por",
+              "s": "segmento", "m": "modelo"}
+    with lock:
+        g = lambda p: (base.get(f"{USR}/{p}") or {}).get("data")
+        comps = []
+        for k in sorted(x for x in base if x.startswith(USR + "/lists/inventario/")):
+            comps += [{largas.get(a, a): b for a, b in it.items()} for it in (base[k]["data"] or {}).get("items", [])]
+        decs = {k.rsplit("/", 1)[1]: v["data"] for k, v in base.items() if k.startswith(USR + "/lists/decisiones/")}
+        archivos = {"resumen.json": g("resumen"), "config.json": g("config"), "perfil.json": g("perfil"),
+                    "componentes.json": comps, "decisiones.json": decs}
+    for n, d in archivos.items():
+        (VISTA / n).write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
+
+LLMS_FULL = "https://code.claude.com/docs/llms-full.txt"
+
+def asegurar_docs(dias=7):
+    """Documentación oficial completa, una página por archivo, en vista/docs/. Se renueva cada 7 días.
+    Va por archivo y no por MCP porque hay empresas que bloquean los servidores MCP por política."""
+    carpeta = VISTA / "docs"
+    indice = carpeta / "indice.md"
+    if indice.exists() and time.time() - indice.stat().st_mtime < dias * 86400:
+        return carpeta
+    try:
+        req = urllib.request.Request(LLMS_FULL, headers={"User-Agent": "centro-claude/0.1"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            texto = r.read().decode("utf-8", "replace")
+    except Exception as e:
+        if indice.exists():
+            return carpeta  # sin internet: sigue con la copia vieja
+        raise RuntimeError(f"No pude bajar la documentación oficial ({e}).")
+    lineas = texto.splitlines()
+    paginas, actual = [], None
+    for i, l in enumerate(lineas):
+        if l.startswith("Source: https://code.claude.com/docs/") and i > 0 and lineas[i - 1].startswith("# "):
+            if actual:
+                actual["lineas"].pop()  # el título de la página siguiente
+            actual = {"titulo": lineas[i - 1][2:].strip(), "url": l[8:].strip(), "lineas": [lineas[i - 1], l]}
+            paginas.append(actual)
+        elif actual:
+            actual["lineas"].append(l)
+    if len(paginas) < 20:
+        raise RuntimeError("La documentación oficial vino con un formato inesperado.")
+    tmp = VISTA / "docs.tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    filas = []
+    for p in paginas:
+        nombre = re.sub(r"[^A-Za-z0-9_-]+", "__", p["url"].split("/docs/", 1)[1]) + ".md"
+        (tmp / nombre).write_text("\n".join(p["lineas"]), "utf-8")
+        filas.append(f"- {p['titulo']} | {p['url']} | {nombre}")
+    (tmp / "indice.md").write_text("# Documentación oficial de Claude Code\n\nBajada de " + LLMS_FULL + " el "
+                                   + time.strftime("%Y-%m-%d") + ". Cada línea: título | link oficial | archivo.\n\n"
+                                   + "\n".join(filas) + "\n", "utf-8")
+    shutil.rmtree(carpeta, ignore_errors=True)
+    tmp.replace(carpeta)
+    return carpeta
+
+def preguntar_claude(prompt):
+    exe = exe_claude()
+    if not exe:
+        raise RuntimeError("No encontré Claude Code en esta PC.")
+    armar_vista()
+    asegurar_docs()
+    cmd = [exe, "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
+           "--tools", "Read,Glob,Grep", "--permission-mode", "dontAsk", "--allowedTools", "Read,Glob,Grep",
+           "--setting-sources", "user"]
+    code, out, err = correr(cmd, timeout=600, entrada=prompt.encode("utf-8"), cwd=str(VISTA))
+    try:
+        env = json.loads(out)
+    except ValueError:
+        motivo = next((l.strip() for l in err.splitlines() if l.strip()), "")
+        raise RuntimeError("Claude Code: " + (motivo[:300] or "no respondió (¿está logueado?)"))
+    if env.get("is_error"):
+        raise RuntimeError(str(env.get("result") or "error de Claude Code")[:300])
+    return str(env.get("result", ""))
+
+def docs_mcp(tool, entrada):
+    if tool not in ("search_claude_code_docs", "query_docs_filesystem_claude_code_docs"):
+        raise RuntimeError("herramienta no permitida")
+    cuerpo = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": entrada}}).encode()
+    req = urllib.request.Request(DOCS_URL, cuerpo, {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                                                    "User-Agent": "centro-claude/0.1"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        t = r.read().decode("utf-8", "replace")
+    for l in t.splitlines():
+        if l.startswith("data:"):
+            return json.loads(l[5:]).get("result")
+    return json.loads(t).get("result")
+
+# ---------- HTTP ----------
+TOKEN = secrets.token_urlsafe(18)
+TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8"}
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def responder(self, code, cuerpo, tipo="application/json; charset=utf-8"):
+        b = cuerpo if isinstance(cuerpo, bytes) else json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def host_ok(self):  # evita DNS rebinding: solo 127.0.0.1 o localhost
+        return (self.headers.get("Host") or "").split(":")[0] in ("127.0.0.1", "localhost")
+
+    def do_GET(self):
+        global ultimo_uso
+        if not self.host_ok():
+            return self.responder(403, {"error": "host"})
+        u = urlparse(self.path)
+        if u.path == "/api/base":
+            if self.headers.get("X-Token") != TOKEN:
+                return self.responder(403, {"error": "token"})
+            ultimo_uso = time.time()
+            with lock:
+                return self.responder(200, {"rev": rev, "docs": {k: v["data"] for k, v in base.items()},
+                                            "versiones": {k: v["version"] for k, v in base.items()}})
+        nombre = "index.html" if u.path in ("/", "/index.html") else u.path.lstrip("/").removeprefix("kit/")
+        f = (APP / nombre).resolve()
+        if f.parent != APP or f.suffix not in TIPOS or not f.exists():
+            return self.responder(404, {"error": "no existe"})
+        self.responder(200, f.read_bytes(), TIPOS[f.suffix])
+
+    def do_POST(self):
+        global ultimo_uso
+        if not self.host_ok() or self.headers.get("X-Token") != TOKEN:
+            return self.responder(403, {"error": "token"})
+        ultimo_uso = time.time()
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 2_000_000:
+                return self.responder(413, {"error": "muy grande"})
+            q = json.loads(self.rfile.read(n) or b"{}")
+            ruta = urlparse(self.path).path
+            if ruta == "/api/doc":
+                path, op = str(q.get("path", "")), q.get("op", "set")
+                if op not in ("set", "merge", "delete") or not ESCRIBIBLE.match(path):
+                    return self.responder(400, {"error": "ruta no permitida"})
+                poner(path, q.get("data"), op)
+                return self.responder(200, {"ok": True})
+            if ruta == "/api/recolectar":
+                return self.responder(200, {"ok": True, "salida": recolectar()})
+            if ruta == "/api/aplicar":
+                return self.responder(200, {"ok": True, "salida": aplicar(bool(q.get("prueba")))})
+            if ruta == "/api/claude":
+                return self.responder(200, {"ok": True, "texto": preguntar_claude(str(q.get("prompt", ""))[:400_000])})
+            if ruta == "/api/docs":
+                return self.responder(200, {"ok": True, "resultado": docs_mcp(str(q.get("tool")), q.get("input") or {})})
+            if ruta == "/api/cerrar":
+                self.responder(200, {"ok": True})
+                threading.Thread(target=lambda: (time.sleep(0.5), os._exit(0)), daemon=True).start()
+                return
+            return self.responder(404, {"error": "no existe"})
+        except subprocess.TimeoutExpired:
+            return self.responder(504, {"error": "tardó demasiado"})
+        except Exception as e:
+            return self.responder(500, {"error": str(e)[:400]})
+
+def ya_corriendo():
+    try:
+        i = json.loads(INFO_F.read_text("utf-8"))
+        req = urllib.request.Request(f"http://127.0.0.1:{i['puerto']}/api/base", headers={"X-Token": i["token"]})
+        urllib.request.urlopen(req, timeout=3).read()
+        return i
+    except Exception:
+        return None
+
+def via_api(info, ruta, cuerpo):
+    req = urllib.request.Request(f"http://127.0.0.1:{info['puerto']}{ruta}", json.dumps(cuerpo).encode("utf-8"),
+                                 {"X-Token": info["token"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=300) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+def comandos():
+    """Para los comandos del plugin. Si el tablero está abierto, pasa por él (así no se pisan los datos)."""
+    previo = ya_corriendo()
+    if "--medir" in args:
+        print(via_api(previo, "/api/recolectar", {})["salida"] if previo else recolectar())
+    if "--poner" in args:
+        nombre, archivo = arg("--poner"), args[args.index("--poner") + 2]
+        if nombre not in ("perfil", "analisis"):
+            sys.exit("Solo se puede guardar perfil o analisis.")
+        data = json.loads(Path(archivo).read_text("utf-8"))
+        if previo:
+            via_api(previo, "/api/doc", {"op": "set", "path": f"{USR}/{nombre}", "data": data})
+        else:
+            poner(f"{USR}/{nombre}", data)
+        print(f"{nombre} guardado.")
+    if "--vista" in args:
+        if previo:  # trae lo último que tiene el tablero abierto
+            with lock:
+                req = urllib.request.Request(f"http://127.0.0.1:{previo['puerto']}/api/base", headers={"X-Token": previo["token"]})
+                j = json.loads(urllib.request.urlopen(req, timeout=10).read().decode("utf-8"))
+                base.clear()
+                base.update({k: {"data": v, "version": j["versiones"].get(k, 1)} for k, v in j["docs"].items()})
+        armar_vista()
+        try:
+            asegurar_docs()
+        except Exception as e:
+            print(f"Aviso: {e}")
+        print(f"Tus datos para leer: {VISTA} (documentación oficial en {VISTA / 'docs'}, empezá por indice.md)")
+
+def main():
+    if any(a in args for a in ("--medir", "--poner", "--vista")):
+        return comandos()
+    previo = ya_corriendo()
+    if previo:
+        url = f"http://127.0.0.1:{previo['puerto']}/?t={previo['token']}"
+        print(f"Ya estaba abierto: {url}")
+        if "--no-abrir" not in args:
+            webbrowser.open(url)
+        return
+    if not base.get(f"{USR}/resumen"):
+        print("Primera vez: midiendo tu Claude Code (solo lectura)…", flush=True)
+        try:
+            print(recolectar(), flush=True)
+        except Exception as e:
+            print(f"No pude medir todavía: {e}", flush=True)
+    puerto = int(arg("--puerto", 0) or 0)
+    srv = None
+    for p in ([puerto] if puerto else range(8780, 8800)):
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", p), H)
+            break
+        except OSError:
+            continue
+    if not srv:
+        sys.exit("No encontré un puerto libre entre 8780 y 8799.")
+    p = srv.server_address[1]
+    INFO_F.write_text(json.dumps({"puerto": p, "token": TOKEN, "pid": os.getpid()}), "utf-8")
+    url = f"http://127.0.0.1:{p}/?t={TOKEN}"
+    print(f"Tablero abierto en {url}", flush=True)
+    if "--no-abrir" not in args:
+        webbrowser.open(url)
+
+    def vigilar():
+        while True:
+            time.sleep(60)
+            if time.time() - ultimo_uso > INACTIVO:
+                os._exit(0)
+    threading.Thread(target=vigilar, daemon=True).start()
+    srv.serve_forever()
+
+if __name__ == "__main__":
+    main()

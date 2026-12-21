@@ -1,0 +1,148 @@
+{
+ "_nota": "Segmentos del tablero. 'items' asigna a mano; 'reglas' son palabras clave (en nombre o descripción) para lo nuevo. El primero que coincide gana. 'conectores' traduce el id interno de un conector de claude.ai a su nombre, si hace falta.",
+ "segmentos": [
+  {
+   "id": "docs",
+   "nombre": "Documentos y presentaciones",
+   "desc": "PPTX, DOCX, XLSX, PDF y marca"
+  },
+  {
+   "id": "diseno",
+   "nombre": "Diseño web y UI",
+   "desc": "Sitios, landings, interfaces y criterio visual"
+  },
+  {
+   "id": "video",
+   "nombre": "Video y multimedia",
+   "desc": "Videos, animación, audio y medios"
+  },
+  {
+   "id": "diagramas",
+   "nombre": "Diagramas y explicaciones",
+   "desc": "Arquitectura, flujos, explicadores visuales"
+  },
+  {
+   "id": "redaccion",
+   "nombre": "Redacción y comunicación",
+   "desc": "Textos, tono, mensajes y auditoría comunicacional"
+  },
+  {
+   "id": "codigo",
+   "nombre": "Desarrollo de software",
+   "desc": "Planificar, programar, testear y revisar código"
+  },
+  {
+   "id": "datos",
+   "nombre": "Datos, BI y visualización",
+   "desc": "Power BI, gráficos, planillas y análisis"
+  },
+  {
+   "id": "seguridad",
+   "nombre": "Ciberseguridad y GRC",
+   "desc": "DLP, cumplimiento y controles"
+  },
+  {
+   "id": "investigacion",
+   "nombre": "Investigación y fuentes",
+   "desc": "Búsqueda web, papers, documentación externa"
+  },
+  {
+   "id": "automatizacion",
+   "nombre": "Automatización y navegador",
+   "desc": "Navegador, tareas programadas, bucles"
+  },
+  {
+   "id": "productividad",
+   "nombre": "Productividad personal",
+   "desc": "Rutinas, agenda y organización"
+  },
+  {
+   "id": "meta",
+   "nombre": "Claude Code y agentes",
+   "desc": "Skills, agentes, hooks, memoria y mejora continua"
+  },
+  {
+   "id": "otros",
+   "nombre": "Sin clasificar",
+   "desc": "Lo que todavía no encaja: asignalo en segmentos.json"
+  }
+ ],
+ "items": {
+  "anthropic-skills:docx": "docs",
+  "anthropic-skills:pptx": "docs",
+  "anthropic-skills:xlsx": "datos",
+  "anthropic-skills:pdf": "docs",
+  "anthropic-skills:docs": "docs",
+  "plugin:superpowers": "codigo",
+  "plugin:hyperframes": "video",
+  "plugin:frontend-design": "diseno",
+  "plugin:security-guidance": "seguridad",
+  "plugin:pr-review-toolkit": "codigo",
+  "plugin:document-skills": "docs",
+  "plugin:example-skills": "docs",
+  "plugin:claude-api": "codigo",
+  "plugin:skill-creator": "meta",
+  "plugin:hookify": "meta",
+  "plugin:ralph-loop": "automatizacion",
+  "plugin:playwright": "automatizacion",
+  "plugin:chrome-devtools-mcp": "automatizacion",
+  "plugin:context7": "investigacion",
+  "plugin:microsoft-docs": "investigacion",
+  "plugin:code-review": "codigo",
+  "plugin:agent-sdk-dev": "codigo",
+  "plugin:mcp-server-dev": "meta",
+  "plugin:claude-md-management": "meta",
+  "plugin:session-report": "meta",
+  "plugin:playground": "diseno",
+  "plugin:telegram": "automatizacion",
+  "plugin:firebase": "codigo",
+  "plugin:auth0": "codigo"
+ },
+ "conectores": {},
+ "reglas": [
+  [
+   "docs",
+   "pptx|docx|xlsx|pdf|deck|slides|presentaci|word|excel|brand|marca"
+  ],
+  [
+   "video",
+   "video|hyperframes|animat|motion|audio|caption"
+  ],
+  [
+   "diagramas",
+   "diagram|mermaid|archify|explainer|flowchart"
+  ],
+  [
+   "diseno",
+   "frontend|landing|website|ui |design|figma|css"
+  ],
+  [
+   "redaccion",
+   "redacci|humaniz|texto|comunicaci|copy|writing|email"
+  ],
+  [
+   "datos",
+   "power bi|pbi|dataviz|chart|dashboard|csv|spreadsheet"
+  ],
+  [
+   "seguridad",
+   "security|seguridad|dlp|iso 27001|sox|grc"
+  ],
+  [
+   "investigacion",
+   "research|search|investig|papers|docs"
+  ],
+  [
+   "automatizacion",
+   "browser|navegador|schedule|loop|cron|playwright"
+  ],
+  [
+   "codigo",
+   "code|test|debug|review|git|api|sdk"
+  ],
+  [
+   "meta",
+   "skill|agent|hook|claude code|claude.md|mcp|plugin"
+  ]
+ ]
+}
