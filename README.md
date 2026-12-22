@@ -31,6 +31,16 @@ claude plugin install centro@centro-claude
 
 También se puede desde una sesión con `/plugin`.
 
+### Sin instalar el plugin
+
+Hay empresas que solo dejan agregar marketplaces aprobados (en ese caso, `claude plugin marketplace add` da "blocked by enterprise policy"). El tablero funciona igual sin el plugin, porque es un programa local de Python:
+
+1. Bajá el repo (`git clone` o el ZIP de GitHub).
+2. **Windows:** doble clic en `abrir.cmd`. **macOS o Linux:** `sh abrir.sh`.
+3. La primera vez mide durante un minuto y después abre el navegador. Tus datos quedan en `~/.centro-claude`.
+
+Sin el plugin tenés el tablero completo: decisiones aplicables, buenas prácticas y el asistente, que también entrevista y recomienda. Lo que no tenés son los comandos `/centro:*` ni el aviso semanal. Para lo semanal, cualquier programador de tareas (o una tarea programada de Claude) puede correr `python plugins/centro/app/servidor.py --datos ~/.centro-claude --medir` y comparar el historial.
+
 ## Comandos
 
 | Comando | Qué hace |
