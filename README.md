@@ -10,12 +10,15 @@ Un `/doctor` con tablero: un plugin de Claude Code que audita tu configuración 
 
 - **Mide todo tu Claude Code, en solo lectura:** skills, plugins, agentes, hooks, conectores, permisos, cada CLAUDE.md global y de proyecto, y cómo usaste todo eso en tus últimas 50 sesiones. De las sesiones solo cuenta nombres de herramientas; nunca lee lo que hablaste.
 - **Lo compara con las buenas prácticas oficiales:** 35 prácticas, más de la mitad medidas en forma automática, cada una con el link a la página oficial. Incluye lo nuevo de diciembre de 2026: reglas `deny` en vez de "nunca" en CLAUDE.md, modo auto con `autoMode` bien configurado, reglas `allow` amplias, hooks `Stop` como verificación obligatoria y `REVIEW.md`.
-- **Te deja actuar desde el tablero:** marcás qué mantener, apagar o arreglar, ves qué cambiaría y lo aplicás. Siempre con copia de respaldo.
+- **Arregla de verdad, desde el tablero:** cada chequeo en rojo, cada buena práctica que no cumplís y cada componente tiene un botón **Arreglar con Claude**. Claude revisa tus archivos y la documentación oficial y propone el cambio exacto: mandar una skill inútil a la papelera, reescribir una descripción, recortar un CLAUDE.md, agregar o quitar un permiso. Ves lo que sale y lo que entra; si lo aplicás, queda respaldo y un botón para deshacer.
+- **Decisiones rápidas:** también podés marcar en el inventario qué mantener, apagar o arreglar y aplicarlo todo junto.
 - **Recomienda según tu perfil:** `/centro:entrevista` te hace unas preguntas sobre tu trabajo, y las recomendaciones se ordenan según eso. Por ejemplo, si manejás datos de clientes, pesan más los permisos y la privacidad.
 - **Usa tu cuenta:** el asistente del tablero y las recomendaciones corren con `claude -p` en tu PC. No hay API key ni servidor externo.
 - **Te avisa solo:** una vez por semana mide de nuevo en segundo plano. Si el puntaje bajó o apareció algo en rojo, te lo dice al abrir Claude Code. Si no cambió nada, no dice nada.
 
 ![Buenas prácticas comparadas con tu configuración](docs/buenas-practicas.jpg)
+
+![Arreglar con Claude: el cambio exacto antes de aplicarlo](docs/arreglar.jpg)
 
 ## Instalar
 
@@ -66,6 +69,7 @@ hooks/hooks.json ──SessionStart──▶ aviso.py (mide cada 7 días y avisa
 | `plugins/centro/app/recolectar.py` | Relevamiento de solo lectura. De `env` toma solo los nombres de las variables. No lee headers ni tokens de MCP, ni texto de hooks, ni conversaciones. |
 | `plugins/centro/app/servidor.py` | Tablero local: escucha solo en `127.0.0.1` y pide un token por sesión. Guarda los datos en `~/.claude/plugins/data/centro-centro-claude/` y se apaga solo tras 3 horas sin uso. |
 | `plugins/centro/app/aplicar.py` | Aplica lo que decidiste: apaga o prende skills y plugins, y arregla encabezados. Antes valida el JSON y deja respaldo. |
+| `plugins/centro/app/arreglos.py` | Aplica los arreglos que propone Claude: valida el plan entero antes de escribir, solo toca configuración de Claude Code (CLAUDE.md, skills, agentes, comandos y permisos por clave), guarda respaldo, manda a la papelera en vez de borrar y deshace. |
 | `plugins/centro/app/aviso.py` | Hook de inicio de sesión. Tarda milisegundos y nunca falla hacia afuera. |
 | `plugins/centro/app/practicas_base.json` | Las buenas prácticas, en castellano, con su fuente oficial. |
 | `plugins/centro/app/index.html` | El tablero, en un solo archivo y sin dependencias. |
@@ -76,10 +80,12 @@ hooks/hooks.json ──SessionStart──▶ aviso.py (mide cada 7 días y avisa
 
 - No sale nada de tu PC salvo lo que ya hace Claude Code con tu cuenta, cuando usás el asistente.
 - No lee el contenido de tus conversaciones, los valores de variables de entorno, los tokens ni el código de tus proyectos.
-- El asistente corre `claude -p` solo con herramientas de lectura (`Read`, `Glob`, `Grep`): no puede editar archivos ni ejecutar comandos. Los cambios los aplica `aplicar.py`, y solo cuando vos lo pedís.
+- El asistente y el botón Arreglar corren `claude -p` solo con herramientas de lectura (`Read`, `Glob`, `Grep`) y con reglas deny sobre `settings.json`, `.claude.json`, `.env` y credenciales: Claude no puede editar, ejecutar comandos ni leer secretos. Los cambios los aplica el tablero (`arreglos.py`, `aplicar.py`), y solo cuando vos lo confirmás.
+- `arreglos.py` rechaza cualquier archivo fuera de la configuración de Claude Code: código, `.env`, carpetas fuera de tu usuario, `settings.json` editado como texto o variables de entorno.
 
 ## Deshacer
 
+- **Arreglo con Claude:** botón Deshacer en el mismo cuadro, o los respaldos en `respaldos/arreglos/<fecha>/` (lo borrado está en `papelera/`).
 - **Decisión aplicada:** marcá la contraria y aplicá de nuevo, o restaurá `respaldos/settings-*.json` desde la carpeta de datos.
 - **Encabezado arreglado:** queda un `SKILL.md.bak` al lado del `SKILL.md`.
 - **Desinstalar:** `claude plugin uninstall centro@centro-claude`.

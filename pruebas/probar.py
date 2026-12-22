@@ -75,6 +75,46 @@ with tempfile.TemporaryDirectory() as t:
     code, out, _ = correr([str(APP / "aviso.py")], env)
     ok(out.strip() == "", "y no repite el aviso")
 
+    print("Arreglos (aplicar y deshacer)")
+    sys.path.insert(0, str(APP))
+    import arreglos
+    cl = hogar / ".claude"
+    plan = {"resumen": "prueba", "pasos": [
+        {"tipo": "papelera", "archivo": str(cl / "skills" / "traducir")},
+        {"tipo": "ajuste", "op": "agregar", "clave": "permissions.ask", "valor": "Bash(git push --force *)"},
+        {"tipo": "ajuste", "op": "quitar", "clave": "permissions.allow", "valor": "Bash(python *)"},
+        {"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "- NUNCA uses emojis.", "despues": "- Sin emojis: el equipo los lee en la terminal."},
+        {"tipo": "crear", "archivo": str(cl / "agents" / "revisor.md"), "contenido": "---\nname: revisor\ndescription: Revisa cambios. Usalo antes de un PR.\ntools: Read, Grep, Glob\n---\n\nRevisá.\n"},
+    ]}
+    st_antes = (cl / "settings.json").read_text("utf-8"); md_antes = (cl / "CLAUDE.md").read_text("utf-8")
+    ident, hecho = arreglos.aplicar(plan, datos, base_home=hogar)
+    st = json.loads((cl / "settings.json").read_text("utf-8"))
+    ok(not (cl / "skills" / "traducir").exists() and (datos / "papelera" / ident / "traducir" / "SKILL.md").exists(), "manda la skill a la papelera (no la borra)")
+    ok("Bash(git push --force *)" in st["permissions"]["ask"] and "Bash(python *)" not in st["permissions"]["allow"], "agrega y quita permisos en settings.json")
+    ok(st["model"] == "opus", "no toca el resto de settings.json")
+    ok("Sin emojis" in (cl / "CLAUDE.md").read_text("utf-8"), "edita el CLAUDE.md")
+    ok((cl / "agents" / "revisor.md").exists(), "crea un agente nuevo")
+    arreglos.deshacer(ident, datos)
+    ok((cl / "skills" / "traducir" / "SKILL.md").exists(), "deshacer recupera la skill")
+    ok((cl / "settings.json").read_text("utf-8") == st_antes and (cl / "CLAUDE.md").read_text("utf-8") == md_antes, "deshacer deja settings y CLAUDE.md como estaban")
+    ok(not (cl / "agents" / "revisor.md").exists(), "deshacer borra lo que había creado")
+    rechazos = [
+        {"tipo": "editar", "archivo": str(cl / "settings.json"), "antes": "opus", "despues": "haiku"},
+        {"tipo": "crear", "archivo": str(hogar / "proyectos" / "tienda-web" / ".env"), "contenido": "x"},
+        {"tipo": "crear", "archivo": str(hogar / "proyectos" / "tienda-web" / "src" / "app.js"), "contenido": "x"},
+        {"tipo": "crear", "archivo": str(t / "afuera" / "CLAUDE.md"), "contenido": "x"},
+        {"tipo": "ajuste", "op": "poner", "clave": "env.API_KEY", "valor": "x"},
+        {"tipo": "editar", "archivo": str(cl / "skills" / "revisar-pr" / "SKILL.md"), "antes": "description: Revisa", "despues": "description: Revisa: rompe: el encabezado"},
+        {"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "no aparece", "despues": "x"},
+    ]
+    for r in rechazos:
+        try:
+            arreglos.aplicar({"pasos": [r]}, datos, base_home=hogar)
+            ok(False, f"rechaza {r['tipo']} en {Path(r.get('archivo', r.get('clave', ''))).name}")
+        except arreglos.ErrorArreglo:
+            ok(True, f"rechaza {r['tipo']} en {Path(r.get('archivo', r.get('clave', ''))).name}")
+    ok((cl / "settings.json").read_text("utf-8") == st_antes, "un plan rechazado no escribe nada")
+
 print()
 print("Todo bien." if not fallas else f"{len(fallas)} fallas.")
 sys.exit(1 if fallas else 0)

@@ -70,3 +70,66 @@ ${sec2('Límites', [
 };
 
 render();
+
+// ---------- Arreglar con Claude ----------
+// Claude propone el cambio en solo lectura; vos lo ves; el tablero lo aplica con respaldo y se puede deshacer.
+let arreglo = null;
+const temaArreglo = (val) => {
+  const [tipo, ...resto] = String(val).split(':'); const clave = resto.join(':');
+  if (tipo === 'chequeo') { const c = D.chequeos[+clave]; return c && { tipo, titulo: c.titulo, area: c.area, estado: c.estado, detalle: c.detalle, fuente: c.ref }; }
+  if (tipo === 'practica') { const p = D.buenas.find(x => x.id === clave); return p && { tipo, titulo: p.titulo, area: p.area, que_dice_la_guia: p.dice, su_caso: p.evidencia, fuente: p.url }; }
+  if (tipo === 'componente') { const c = byId(clave); return c && { tipo, nombre: c.nombre, clase: c.tipo, origen: c.origen, descripcion: c.desc, estado: c.estado, usos_en_la_ventana: c.usos_ventana, usos_totales: c.usos_total, ultimo_uso: c.ultimo_uso, recomendacion: c.rec, motivo: c.por, avisos: (c.flags || []).map(f => f[1] || f) }; }
+  return null;
+};
+const preCambio = (t, cl) => `<pre class="small" style="white-space:pre-wrap;margin:0;padding:8px;border-radius:8px;background:${cl === 'sale' ? 'rgba(239,68,68,.12)' : 'rgba(34,197,94,.12)'}">${E(t)}</pre>`;
+const pasoHtml = (p, txt) => {
+  let det = '';
+  if (p.tipo === 'editar') det = `<small>Sale</small>${preCambio(p.antes, 'sale')}<small>Entra</small>${preCambio(p.despues, 'entra')}`;
+  else if (p.tipo === 'crear') det = preCambio(p.contenido, 'entra');
+  else if (p.tipo === 'ajuste') det = preCambio(`${p.op === 'quitar' ? '−' : '+'} ${p.clave}: ${JSON.stringify(p.valor)}`, p.op === 'quitar' ? 'sale' : 'entra');
+  return `<div class="stack note"><b>${E(txt)}</b>${det}</div>`;
+};
+function pintarArreglo() {
+  const a = arreglo; if (!a) return;
+  let h = '';
+  if (a.estado === 'pensando') h = `<p>Claude está revisando tus archivos y la documentación oficial para proponer el cambio exacto. Tarda entre 30 segundos y un par de minutos.</p><p><small>Solo lee: no cambia nada hasta que aprietes Aplicar.</small></p>`;
+  else if (a.estado === 'error') h = `<div class="note">No pude preparar el arreglo: ${E(a.error)}</div>${btn('refresh', 'Probar de nuevo', 'arreglarOtraVez', '', 'primary')}`;
+  else if (a.estado === 'plan') {
+    const p = a.plan, pasos = p.pasos || [];
+    h = `<p><b>${E(p.resumen || '')}</b></p><p>${E(p.por_que || '')}</p>${/^https:\/\//.test(p.fuente || '') ? ext(p.fuente) : ''}
+${pasos.length ? pasos.map((x, i) => pasoHtml(x, (a.cambios[i] || {}).texto || x.tipo)).join('') + `<p><small>Antes de aplicar se guarda copia de cada archivo; lo que va a la papelera se mueve, no se borra. Después se vuelve a medir.</small></p><div class="row wrap">${btn('save', 'Aplicar' + cargando('arreglo'), 'arreglarAplicar', '', 'primary')}${btn('x', 'Cancelar', 'close')}</div>` : '<div class="note">No hay nada que cambiar.</div>'}`;
+  } else if (a.estado === 'hecho') h = `<div class="note"><b>Hecho.</b> Tu Claude Code ya cambió y se volvió a medir.</div><ul>${a.hecho.map(x => `<li>${E(x)}</li>`).join('')}</ul><div class="row wrap">${btn('refresh', 'Deshacer' + cargando('deshacer'), 'arreglarDeshacer')}${btn('x', 'Cerrar', 'close')}</div><p><small>Rige desde la próxima sesión de Claude Code.</small></p>`;
+  else if (a.estado === 'deshecho') h = `<div class="note">Listo, quedó como estaba.</div><ul>${a.hecho.map(x => `<li>${E(x)}</li>`).join('')}</ul>${btn('x', 'Cerrar', 'close')}`;
+  modal('Arreglar con Claude' + (a.tema.titulo || a.tema.nombre ? ': ' + (a.tema.titulo || a.tema.nombre) : ''), h, true);
+}
+function proponerArreglo(tema) {
+  arreglo = { tema, estado: 'pensando' }; pintarArreglo();
+  centroApi('/api/arreglar/proponer', { tema }).then(r => { if (arreglo?.tema !== tema) return; Object.assign(arreglo, { estado: 'plan', plan: r.plan, cambios: r.cambios }); pintarArreglo(); })
+    .catch(e => { if (arreglo?.tema !== tema) return; Object.assign(arreglo, { estado: 'error', error: e.message }); pintarArreglo(); });
+}
+const botonArreglar = val => `<div class="row wrap" style="margin-top:12px">${btn('spark', 'Arreglar con Claude', 'arreglar', val, 'primary')}</div>`;
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action]'); if (!b) return;
+  const a = b.dataset.action, v = b.dataset.val;
+  if (a === 'arreglar') { e.stopPropagation(); const t = temaArreglo(v); if (t) proponerArreglo(t); return; }
+  if (a === 'arreglarOtraVez' && arreglo) { e.stopPropagation(); proponerArreglo(arreglo.tema); return; }
+  if (a === 'arreglarAplicar' && arreglo?.plan) { e.stopPropagation(); accionLocal('arreglo', async () => { const r = await centroApi('/api/arreglar/aplicar', { plan: arreglo.plan }); Object.assign(arreglo, { estado: 'hecho', id: r.id, hecho: r.hecho }); flash('Arreglo aplicado. Hay copia de respaldo.'); }).then(pintarArreglo); return; }
+  if (a === 'arreglarDeshacer' && arreglo?.id) { e.stopPropagation(); accionLocal('deshacer', async () => { const r = await centroApi('/api/arreglar/deshacer', { id: arreglo.id }); Object.assign(arreglo, { estado: 'deshecho', hecho: r.hecho }); flash('Arreglo deshecho.'); }).then(pintarArreglo); return; }
+  // agrega el botón a los detalles de chequeos y componentes, después de que el tablero los abra
+  if (a === 'check' || a === 'component') setTimeout(() => {
+    const cuerpo = document.querySelector('#detail .dialogbody'); if (!cuerpo || cuerpo.querySelector('[data-action=arreglar]')) return;
+    if (a === 'check' && D.chequeos[+v] && D.chequeos[+v].estado !== 'bien') cuerpo.insertAdjacentHTML('beforeend', botonArreglar('chequeo:' + v));
+    if (a === 'component' && byId(v)) cuerpo.insertAdjacentHTML('beforeend', botonArreglar('componente:' + v));
+  }, 0);
+}, true);
+// botón en cada buena práctica que no se cumple
+const renderBase = render;
+render = function () {
+  renderBase.apply(this, arguments);
+  if (!D?.buenas) return;
+  document.querySelectorAll('article.entry').forEach(art => {
+    if (art.querySelector('[data-action=arreglar]') || !art.querySelector('.note b')?.textContent.startsWith('Tu caso')) return;
+    const p = D.buenas.find(x => x.titulo === art.querySelector('h3')?.textContent);
+    if (p && estP(p) !== 'cumple') art.insertAdjacentHTML('beforeend', botonArreglar('practica:' + p.id));
+  });
+};
