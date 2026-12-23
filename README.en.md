@@ -1,0 +1,100 @@
+# Claude Code Command Center
+
+[![Tests](https://github.com/martinviretti/centro-claude/actions/workflows/pruebas.yml/badge.svg)](https://github.com/martinviretti/centro-claude/actions/workflows/pruebas.yml) · [Español](README.md) · [Architecture (Spanish)](ARQUITECTURA.md)
+
+A `/doctor` with a dashboard. This Claude Code plugin audits your whole setup, shows its state in a local dashboard, and fixes it. It checks your configuration against Anthropic's official documentation and recommends changes based on how you work.
+
+> The dashboard and the docs are in Spanish; this README is the English overview.
+
+![Dashboard overview](docs/resumen.jpg)
+
+## What it does
+
+- **Measures your entire Claude Code setup, read-only.** It covers skills, plugins, agents, hooks, connectors and permissions, plus every global and project `CLAUDE.md`. It also looks at how you used all of that in your last 50 sessions, counting only tool names and never reading what you said.
+- **Compares it with the official best practices.** There are 35 practices, more than half of them measured automatically, each linked to its official page. This includes the December 2026 guidance:
+  - `deny` rules instead of "never" lines in `CLAUDE.md`;
+  - a properly configured `autoMode`;
+  - flagging broad `allow` rules;
+  - `Stop` hooks as mandatory verification;
+  - `REVIEW.md`.
+- **Really fixes things, from the dashboard.** Every failing check, unmet practice and component has a **Fix with Claude** button. Claude reads your files and the official docs and proposes the exact change. That might mean sending an unused skill to the trash, rewriting a weak description, trimming a `CLAUDE.md`, or adding or removing a permission. You see what goes out and what comes in. If you apply it, a backup is kept and you can undo it.
+- **Batch fix plan.** Claude proposes up to 8 fixes, ranked by impact for your profile. You tick the ones you want, and each one is applied with its own backup.
+- **History with undo.** "Arreglos hechos" (fixes done) lists every change, with an Undo button on each.
+- **Self-correcting.** Every proposal is validated before you see it. If it can't be applied as written, the exact error goes back to Claude for one corrected attempt.
+- **Profile-aware.** A short interview, run with `/centro:entrevista` or from the dashboard assistant, ranks recommendations by your work. For example, client data makes permissions and privacy weigh more.
+- **Runs on your own account.** The assistant and the fixes use `claude -p` on your machine. There's no API key and no external server.
+- **Checks back on its own.** Once a week it re-measures in the background and tells you on startup if your score dropped or something turned red. Otherwise it stays quiet.
+
+![Fix with Claude: the exact change before applying it](docs/arreglar.jpg)
+
+![Batch fix plan](docs/plan-arreglos.jpg)
+
+## Install
+
+You need Claude Code and Python 3.9 or newer. It uses only the standard library, so there's nothing to install with pip.
+
+```shell
+claude plugin marketplace add martinviretti/centro-claude
+claude plugin install centro@centro-claude
+```
+
+### Without the plugin
+
+Some companies only allow approved marketplaces; in that case, `claude plugin marketplace add` says "blocked by enterprise policy". The dashboard still works, because it's a local Python program:
+
+1. Clone the repo or download the ZIP.
+2. **Windows:** double-click `abrir.cmd`. **macOS or Linux:** run `sh abrir.sh`.
+3. The first run measures for about a minute, then opens the browser. Your data is stored in `~/.centro-claude`.
+
+You get the full dashboard, including fixes, the batch plan, history and the assistant. You don't get the `/centro:*` commands or the weekly startup notice; any task scheduler can run `servidor.py --medir` for that.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/centro:abrir` | Measures your setup and opens the dashboard |
+| `/centro:entrevista` | Interviews you and saves your work profile |
+| `/centro:recomendar` | Builds a prioritized improvement plan with official links and helps you apply it |
+
+## How it works
+
+The design rule is **Claude proposes, the dashboard executes**. Claude only reads: it drafts the exact change and cites its official source. Deterministic code applies it. That code validates the whole plan before writing anything and only touches Claude Code configuration. It also keeps a backup, moves deleted items to a trash folder instead of erasing them, and can undo every fix. See [ARQUITECTURA.md](ARQUITECTURA.md) for flow diagrams, design decisions, the security model and the local API.
+
+| File | Role |
+|---|---|
+| `plugins/centro/app/recolectar.py` | Read-only survey. From `env` it reads variable names only, and it never reads MCP headers, hook commands or conversations. |
+| `plugins/centro/app/servidor.py` | Local server: `127.0.0.1` only, with a per-session token and a Host header check. It calls `claude -p` read-only and validates its plans, retrying once on failure. |
+| `plugins/centro/app/arreglos.py` | Applies fixes. It validates the whole plan first and touches only `CLAUDE.md`, skills, agents and commands, and permissions by key. It backs up first, uses a trash folder and supports undo. |
+| `plugins/centro/app/aviso.py` | `SessionStart` hook for the weekly check. It runs in milliseconds and never fails loudly. |
+| `plugins/centro/app/index.html` | The dashboard: one file, no dependencies. |
+
+## Privacy and safety
+
+- Nothing leaves your machine except what Claude Code already sends with your account when you use the assistant or a fix.
+- `claude -p` runs with `Read`, `Glob` and `Grep` only, plus deny rules on `settings.json`, `.claude.json`, credentials, `.env*`, `~/.ssh` and `~/.aws`. Claude can't write, run commands or read secrets.
+- `arreglos.py` rejects anything outside Claude Code configuration. That includes source code, `.env` files, paths outside your home folder, `settings.json` edited as text, and `env` keys.
+
+## Tests
+
+```shell
+python pruebas/probar.py
+```
+
+The tests build a fake home folder and check, end to end:
+
+- the measurement;
+- the weekly notice;
+- fixes: apply, undo, and seven forbidden cases;
+- retry and batch planning, with a simulated Claude.
+
+They never touch your real setup. GitHub Actions runs them on every push on Windows, Linux and macOS.
+
+## Limitations
+
+- On Windows, the weekly notice needs Git Bash or PowerShell 7.
+- The dashboard is in Spanish.
+- This is not an Anthropic product. It uses Claude Code's public documentation and commands.
+
+## License
+
+MIT

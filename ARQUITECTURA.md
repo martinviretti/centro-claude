@@ -1,0 +1,205 @@
+# Arquitectura
+
+El Centro es un programa local. Mide la configuración de Claude Code, la muestra en un tablero web servido desde tu PC y, cuando lo pedís, la arregla. La idea que ordena todo es esta: **Claude propone y el tablero ejecuta.** Claude solo lee y arma el cambio exacto; el que escribe en tus archivos es código determinístico, con validación, respaldo y deshacer.
+
+## Piezas
+
+```mermaid
+flowchart LR
+  subgraph CC["Claude Code"]
+    SK["/centro:abrir · entrevista · recomendar"]
+    HK["hook SessionStart"]
+  end
+  subgraph APP["plugins/centro/app"]
+    SRV["servidor.py<br/>HTTP en 127.0.0.1 + token"]
+    REC["recolectar.py<br/>mide en solo lectura"]
+    ARR["arreglos.py<br/>valida, respalda, aplica, deshace"]
+    APL["aplicar.py<br/>decisiones rápidas"]
+    AV["aviso.py<br/>chequeo semanal"]
+    UI["index.html + local.js + local2.js<br/>el tablero"]
+  end
+  CLP["claude -p<br/>solo lectura, tu cuenta"]
+  DOC["code.claude.com/docs<br/>llms-full.txt"]
+  DAT[("carpeta de datos<br/>base.json, vista/, respaldos/, papelera/")]
+  CFG[("tu configuración<br/>~/.claude y .claude/ de cada proyecto")]
+
+  SK --> SRV
+  HK --> AV --> SRV
+  UI <--> SRV
+  SRV --> REC --> CFG
+  SRV --> ARR --> CFG
+  SRV --> APL --> CFG
+  SRV --> CLP
+  CLP -. lee .-> CFG
+  CLP -. lee .-> DAT
+  SRV --> DOC
+  SRV <--> DAT
+```
+
+| Pieza | Qué hace | Puede escribir en tu configuración |
+|---|---|---|
+| `recolectar.py` | Recorre `~/.claude`, los proyectos conocidos y tu carpeta de usuario (hasta 4 niveles, con un tope de 25 s). Calcula chequeos, buenas prácticas y el inventario con usos. | No |
+| `servidor.py` | Sirve el tablero y la API local, guarda los datos y llama a `claude -p` y a la documentación. | No; delega en `arreglos.py` y `aplicar.py` |
+| `arreglos.py` | Aplica los planes que propone Claude. | Sí, con límites (ver Seguridad) |
+| `aplicar.py` | Aplica las decisiones rápidas del inventario: apagar o prender skills y plugins, y arreglar encabezados. | Sí: `skillOverrides`, `enabledPlugins` y el encabezado de un `SKILL.md` |
+| `aviso.py` | Hook de inicio de sesión: si la última medición tiene más de 7 días, mide en segundo plano. En la sesión siguiente avisa si empeoró. | No |
+| `index.html` | El tablero: un archivo, sin dependencias ni build. | No |
+| `local.js`, `local2.js` | Conectan el tablero con el servidor local (ver Decisiones de diseño). | No |
+
+## Flujos
+
+### Medir
+
+1. `/centro:abrir`, `abrir.cmd`, el botón "Volver a medir" o `aviso.py` llaman a `recolectar()` en el servidor.
+2. `recolectar.py` escribe `conexion.json`.
+3. El servidor lo pasa a `base.json` (resumen, configuración sin secretos, inventario paginado) y suma un punto al historial: uno por día.
+4. El tablero consulta `/api/base` cada 2,5 s y se actualiza solo.
+
+### Arreglar con Claude (un tema)
+
+```mermaid
+sequenceDiagram
+  actor Vos
+  participant T as Tablero
+  participant S as servidor.py
+  participant C as claude -p (solo lectura)
+  participant A as arreglos.py
+  Vos->>T: Arreglar con Claude (chequeo, práctica o componente)
+  T->>S: POST /api/arreglar/proponer {tema}
+  S->>C: prompt + tema + reglas
+  C-->>C: lee tus archivos y docs/ (Read, Glob, Grep)
+  C-->>S: <plan>{resumen, por_que, fuente, pasos}</plan>
+  S->>A: preparar(plan): valida todo sin escribir
+  alt el plan no se puede aplicar
+    S->>C: reintento con el error exacto
+    C-->>S: plan corregido
+    S->>A: preparar(plan)
+  end
+  S-->>T: plan + cambios (lo que sale y lo que entra)
+  Vos->>T: Aplicar
+  T->>S: POST /api/arreglar/aplicar {plan}
+  S->>A: aplicar(plan): respaldo, escritura, papelera
+  S->>S: recolectar() y nuevo puntaje
+  S-->>T: id del arreglo + lo hecho
+  Vos-->>T: (opcional) Deshacer
+  T->>S: POST /api/arreglar/deshacer {id}
+```
+
+**Un plan** es JSON con pasos de cuatro tipos:
+
+| Paso | Qué hace | Ejemplo |
+|---|---|---|
+| `editar` | Reemplaza un texto que tiene que aparecer **exactamente una vez** | Reescribir la descripción de una skill |
+| `crear` | Crea un archivo que no existe | Un agente nuevo con `tools` acotadas |
+| `papelera` | Mueve una skill, agente o comando a `papelera/<id>/`; no lo borra | Una skill que nunca usaste |
+| `ajuste` | Cambia una clave de un `settings.json` por estructura (agregar, quitar o poner), sin reescribir el archivo como texto | Agregar `Bash(git clean *)` a `permissions.ask` |
+
+**El reintento.** Si `preparar()` rechaza el plan (un texto que no coincide, una ruta prohibida, un encabezado que quedaría roto o un JSON inválido), el servidor le devuelve a Claude el error exacto y le pide corregirlo una vez. Si vuelve a fallar, el tablero muestra el motivo.
+
+### Plan de arreglos (en lote)
+
+1. "Armar plan de arreglos", en Decisiones, llama a `/api/arreglar/lote`.
+2. Claude devuelve hasta 8 arreglos independientes, ordenados por impacto según tu perfil.
+3. El servidor valida cada uno por separado: se queda con los que se pueden aplicar y cuenta los descartados. Si no queda ninguno, reintenta una vez con los errores.
+4. Vos tildás cuáles querés.
+5. El tablero los aplica de a uno, cada uno con su propio respaldo e id, y mide una sola vez al final. Así cada arreglo se deshace por separado.
+
+### Historial y deshacer
+
+- Cada aplicación queda en `arreglos.json` (id, fecha, resumen, cambios, estado). Los respaldos van a `respaldos/arreglos/<id>/`, con un `manifiesto.json` que dice qué archivo era cada copia, si existía antes y adónde fue a parar lo mandado a la papelera.
+- **Deshacer** recorre el manifiesto al revés:
+  - restaura las copias;
+  - borra lo que el arreglo había creado;
+  - recupera lo de la papelera.
+
+  Está en el cuadro del arreglo y en "Arreglos hechos", en Decisiones.
+
+### Aviso semanal
+
+```mermaid
+flowchart TD
+  A["Abrís Claude Code"] --> B["aviso.py (milisegundos)"]
+  B --> C{"¿última medición<br/>de más de 7 días?"}
+  C -- no --> D{"¿había una medición<br/>pendiente que ya terminó?"}
+  D -- no --> Z["silencio"]
+  D -- sí --> E{"¿bajó el puntaje o<br/>hay algo nuevo en rojo?"}
+  E -- no --> Z
+  E -- sí --> F["systemMessage de una línea"]
+  C -- sí --> G["lanza servidor.py --medir<br/>en segundo plano y sale"]
+```
+
+Sin el plugin, como en las empresas que solo permiten marketplaces aprobados, el mismo chequeo se puede programar con una tarea que corra `servidor.py --medir` y compare el historial.
+
+## Decisiones de diseño
+
+- **Local y no en la nube.** Leer tu configuración y correr `claude -p` exige estar en tu PC. Una página web (por ejemplo, un artefacto de claude.ai) no puede hacer ninguna de las dos cosas.
+- **Claude propone y el tablero ejecuta.** Darle a Claude permiso de escritura delegaría en un modelo la decisión de qué tocar. Así, el modelo aporta criterio y contexto, y el código se ocupa de garantizar lo mismo cada vez: valida antes de escribir, solo toca archivos permitidos, respalda y deshace.
+- **`settings.json` por clave, nunca como texto.** Ese archivo puede tener variables de entorno con secretos. Claude no lo lee: ve `vista/config.json`, que tiene permisos y opciones pero de `env` solo los nombres. Por eso cambia permisos con pasos `ajuste`. Además, `arreglos.py` rechaza claves de `env`.
+- **La papelera en vez de borrar.** Equivocarse al sacar una skill no debería costar nada.
+- **La documentación por archivo y no por MCP.** Hay empresas que bloquean los servidores MCP propios por política. El servidor baja `llms-full.txt`, lo parte en una página por archivo con un índice y lo renueva cada 7 días. `claude -p` la busca con Grep y cita la línea `Source:`.
+- **El tablero habla con `window.claude.use(...)`.** `index.html` nació como artefacto de claude.ai y conserva esa interfaz: `db`, `user`, `sample`, `mcp`. `local.js` la implementa contra el servidor local: `db` es `base.json` por `/api/base` y `/api/doc`, y `sample` es `claude -p` por `/api/claude`. `local2.js` reemplaza las pantallas propias de la versión local y suma Arreglar, el plan en lote y el historial. Así el tablero no depende de dónde corre.
+- **Sin dependencias.** Python con la biblioteca estándar y HTML/JS sin build. Se instala y se audita fácil.
+- **Lo que puede escribir la página está acotado.** `/api/doc` solo acepta rutas de perfil, análisis, historial, decisiones y autoevaluaciones. El resumen y el inventario los escribe solo el servidor.
+
+## Seguridad y privacidad
+
+| Riesgo | Cómo se cubre |
+|---|---|
+| Otra página o programa usa el tablero | Escucha solo en `127.0.0.1`, pide un token aleatorio por sesión (en la URL y en el header `X-Token`) y revisa el header `Host` contra DNS rebinding |
+| Claude lee secretos | `claude -p` corre con `--tools Read,Glob,Grep`, `--permission-mode dontAsk` y reglas `--disallowedTools` sobre `settings.json`, `.claude.json`, `.credentials.json`, `.env*`, `*secret*`, `*credential*`, `~/.ssh` y `~/.aws`. Las reglas `Read` también se aplican a Grep y Glob, según la documentación oficial ("best-effort") |
+| Claude cambia algo sin permiso | No tiene herramientas de escritura ni de shell |
+| Un plan toca lo que no debe | `arreglos.permitido()` solo acepta archivos dentro de tu carpeta de usuario: `CLAUDE.md`, `CLAUDE.local.md`, `REVIEW.md`, y `skills/`, `agents/`, `commands/`, `rules/` u `output-styles/` dentro de un `.claude/`. Los `settings.json` solo se tocan por clave. Rechaza `.env`, credenciales, llaves, `.git`, código y lo que esté fuera de tu usuario |
+| Un plan deja algo roto | Valida el plan entero antes de escribir: JSON válido, encabezado YAML sano y texto a reemplazar único. Si un paso falla, no se escribe nada |
+| Un arreglo no te gustó | Respaldo por arreglo, papelera y Deshacer |
+| Datos de conversaciones | `recolectar.py` solo cuenta nombres de herramientas, skills y subagentes de las sesiones. Nunca lee el texto |
+
+## Carpeta de datos
+
+`~/.claude/plugins/data/centro-centro-claude/` con el plugin, o `~/.centro-claude/` con `abrir.cmd` y `abrir.sh`:
+
+| Archivo | Contenido |
+|---|---|
+| `base.json` | Lo que ve el tablero: resumen, configuración sin secretos, inventario, perfil, decisiones e historial |
+| `conexion.json` | Última salida de `recolectar.py` |
+| `vista/` | Lo que lee Claude: los mismos datos en archivos, más `docs/` con la documentación oficial |
+| `respaldos/` | Copias de `settings.json` (decisiones) y de cada arreglo (`arreglos/<id>/` con `manifiesto.json`) |
+| `papelera/` | Lo que sacaste, por id de arreglo |
+| `arreglos.json` | Historial de arreglos |
+| `aviso.json`, `aviso.log` | Estado del chequeo semanal |
+| `servidor.json` | Puerto, token y pid del tablero abierto |
+
+## API local
+
+Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /api/base` | Todos los documentos del tablero |
+| `/api/doc` | Guarda perfil, decisiones, autoevaluaciones o análisis |
+| `/api/recolectar` | Mide de nuevo |
+| `/api/aplicar` | Decisiones rápidas, con `{prueba: true}` para ver qué cambiaría |
+| `/api/claude` | Pregunta al asistente (`claude -p`, solo lectura) |
+| `/api/arreglar/proponer` | Un arreglo para un tema, validado y con reintento |
+| `/api/arreglar/lote` | Plan de hasta 8 arreglos validados |
+| `/api/arreglar/aplicar` | Aplica un plan (`medir: false` para lotes) |
+| `/api/arreglar/deshacer` | Deshace un arreglo por id |
+| `/api/arreglar/historial` | Lista de arreglos |
+| `/api/cerrar` | Apaga el tablero |
+
+## Pruebas y CI
+
+`pruebas/probar.py` arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba de punta a punta:
+
+- la medición y sus chequeos;
+- el aviso semanal completo;
+- `arreglos.py`: aplica los cuatro tipos de paso, deshace y rechaza siete casos prohibidos sin escribir nada;
+- el reintento y el lote, con un Claude simulado.
+
+Nunca toca tu Claude Code real.
+
+GitHub Actions (`.github/workflows/pruebas.yml`) corre las pruebas en cada push, en Windows, Linux y macOS, con Python 3.9 y 3.13.
+
+## Cómo extender
+
+- **Una buena práctica nueva:** sumala a `practicas_base.json` con su fuente oficial. Si se puede medir, agregá su `chequeo` en `evaluar()` de `recolectar.py` y una prueba en `probar.py`. La rutina quincenal del autor hace esto mismo cuando Anthropic publica algo nuevo.
+- **Un tipo de paso nuevo:** implementalo en `arreglos.preparar()`, que valida y calcula sin escribir, y en `aplicar()` y `deshacer()`. Después sumalo a `REGLAS_ARREGLO` en `servidor.py` y a `pasoHtml()` en `local2.js`.

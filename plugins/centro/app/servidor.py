@@ -221,20 +221,15 @@ def preguntar_claude(prompt):
         raise RuntimeError(str(env.get("result") or "error de Claude Code")[:300])
     return str(env.get("result", ""))
 
-PROMPT_ARREGLO = """Sos el motor de arreglos del Centro de comando de Claude Code. Tu trabajo es proponer el cambio CONCRETO que resuelve el tema de abajo en la configuración de Claude Code de esta persona. No es una charla: devolvés un plan que un programa aplica tal cual, con respaldo.
-
-Tema a resolver:
-{tema}
-
-Cómo trabajar:
+REGLAS_ARREGLO = """Cómo trabajar:
 - Datos de la persona en la carpeta actual: resumen.json (chequeos y buenas prácticas), componentes.json (inventario con usos), config.json (permisos y settings SIN secretos), perfil.json.
-- Sus archivos reales: {home}/.claude/skills/<nombre>/SKILL.md, {home}/.claude/agents/*.md, {home}/.claude/CLAUDE.md y los CLAUDE.md de sus proyectos. Leé los que toque cambiar antes de proponer.
+- Sus archivos reales: {home}/.claude/skills/<nombre>/SKILL.md, {home}/.claude/agents/*.md, {home}/.claude/CLAUDE.md y los CLAUDE.md de sus proyectos. Leé los que toque cambiar antes de proponer y copiá el texto a reemplazar EXACTO, carácter por carácter.
 - NO leas settings.json ni .claude.json (tienen secretos): para permisos usá config.json y pasos de tipo "ajuste".
 - Verificá el criterio en la documentación oficial en docs/ (indice.md lista cada página; buscá con Grep) y poné en "fuente" el link de su línea "Source:".
 - Elegí la acción que realmente mejora: si una skill no se usa y no aporta, mandala a la papelera; si tiene la descripción floja, reescribila; si falta una regla, agregala; si sobra una regla amplia, quitala; si un CLAUDE.md tiene relleno, recortalo. Respetá su perfil.
 - Nada de cambios cosméticos ni de inventar settings: todo tiene que estar en la documentación.
 
-Respondé SOLO con el plan, entre <plan> y </plan>, en JSON:
+Un arreglo es este JSON:
 {{"resumen": "qué vas a hacer, en una oración, en castellano rioplatense",
  "por_que": "por qué mejora, en una o dos oraciones",
  "fuente": "https://code.claude.com/docs/...",
@@ -244,17 +239,66 @@ Respondé SOLO con el plan, entre <plan> y </plan>, en JSON:
   {{"tipo": "papelera", "archivo": "ruta absoluta de la carpeta de la skill, o del .md del agente o comando"}},
   {{"tipo": "ajuste", "archivo": "opcional: ruta de un settings.json de proyecto; por defecto el de usuario", "op": "agregar|quitar|poner", "clave": "permissions.deny", "valor": "Bash(git clean *)"}}
  ]}}
-Rutas con barras /. Si de verdad no hay nada que cambiar, "pasos": [] y explicalo en "resumen"."""
+Rutas con barras /."""
 
-def proponer_arreglo(tema):
-    texto = preguntar_claude(PROMPT_ARREGLO.format(tema=json.dumps(tema, ensure_ascii=False, indent=1)[:20000], home=Path.home().as_posix()))
-    m = re.search(r"<plan>(.*?)</plan>", texto, re.S)
-    try:
-        plan = json.loads((m.group(1) if m else texto).strip().strip("`").removeprefix("json").strip())
-    except ValueError:
-        raise RuntimeError("Claude no devolvió un plan válido: " + texto[:300])
-    cambios, _ = arreglos.preparar(plan)  # valida antes de mostrarlo
-    return {"plan": plan, "cambios": cambios}
+PROMPT_ARREGLO = """Sos el motor de arreglos del Centro de comando de Claude Code. Proponé el cambio CONCRETO que resuelve el tema de abajo en la configuración de Claude Code de esta persona. No es una charla: devolvés un arreglo que un programa aplica tal cual, con respaldo.
+
+Tema a resolver:
+{tema}
+
+""" + REGLAS_ARREGLO + """
+Respondé SOLO con el arreglo entre <plan> y </plan>. Si de verdad no hay nada que cambiar, "pasos": [] y explicalo en "resumen"."""
+
+PROMPT_LOTE = """Sos el motor de arreglos del Centro de comando de Claude Code. Armá el plan de arreglos que más mejora la configuración de Claude Code de esta persona: hasta {maximo} arreglos independientes, ordenados por impacto para su perfil (primero lo que está en rojo, lo que más contexto ocupa sin uso y la seguridad). Cada arreglo resuelve una sola cosa, así se puede elegir cuáles aplicar. Dos arreglos no pueden editar el mismo texto.
+
+""" + REGLAS_ARREGLO + """
+Respondé SOLO con {{"arreglos": [arreglo, ...]}} entre <planes> y </planes>."""
+
+def _json_de(texto, etiqueta):
+    m = re.search(rf"<{etiqueta}>(.*?)</{etiqueta}>", texto, re.S)
+    crudo = (m.group(1) if m else texto).strip().strip("`").strip()
+    crudo = crudo[4:].strip() if crudo.startswith("json") else crudo
+    return json.loads(crudo)
+
+def proponer_arreglo(tema, intentos=2):
+    """Pide el arreglo a Claude y lo valida. Si no se puede aplicar, le devuelve el error y reintenta una vez."""
+    prompt = PROMPT_ARREGLO.format(tema=json.dumps(tema, ensure_ascii=False, indent=1)[:20000], home=Path.home().as_posix())
+    error = ""
+    for _ in range(intentos):
+        texto = preguntar_claude(prompt + (f"\n\nTu respuesta anterior no se pudo aplicar: {error}\nRevisá los archivos de nuevo y corregila." if error else ""))
+        try:
+            plan = _json_de(texto, "plan")
+            cambios, _ = arreglos.preparar(plan)
+            return {"plan": plan, "cambios": cambios, "reintentos": 1 if error else 0}
+        except ValueError:
+            error = "no era JSON válido entre <plan> y </plan>. Respuesta: " + texto[:400]
+        except arreglos.ErrorArreglo as e:
+            error = str(e)
+    raise RuntimeError("Claude no pudo armar un arreglo aplicable: " + error[:300])
+
+def proponer_lote(maximo=8, intentos=2):
+    """Plan de varios arreglos. Se queda con los que validan; si ninguno sirve, reintenta una vez con los errores."""
+    prompt = PROMPT_LOTE.format(maximo=maximo, home=Path.home().as_posix())
+    error = ""
+    for _ in range(intentos):
+        texto = preguntar_claude(prompt + (f"\n\nTu respuesta anterior no se pudo aplicar: {error}\nRevisá los archivos de nuevo y corregila." if error else ""))
+        try:
+            lista = _json_de(texto, "planes").get("arreglos") or []
+        except (ValueError, AttributeError):
+            error = "no era JSON válido entre <planes> y </planes>"
+            continue
+        buenos, malos = [], []
+        for plan in lista[:maximo]:
+            try:
+                cambios, _ = arreglos.preparar(plan)
+                if cambios:
+                    buenos.append({"plan": plan, "cambios": cambios})
+            except arreglos.ErrorArreglo as e:
+                malos.append(f"{plan.get('resumen', '?')}: {e}")
+        if buenos:
+            return {"arreglos": buenos, "descartados": malos}
+        error = "; ".join(malos) or "no propusiste arreglos"
+    raise RuntimeError("Claude no pudo armar arreglos aplicables: " + error[:300])
 
 def docs_mcp(tool, entrada):
     if tool not in ("search_claude_code_docs", "query_docs_filesystem_claude_code_docs"):
@@ -332,10 +376,13 @@ class H(BaseHTTPRequestHandler):
                 return self.responder(200, {"ok": True, "texto": preguntar_claude(str(q.get("prompt", ""))[:400_000])})
             if ruta == "/api/arreglar/proponer":
                 return self.responder(200, {"ok": True, **proponer_arreglo(q.get("tema") or {})})
+            if ruta == "/api/arreglar/lote":
+                return self.responder(200, {"ok": True, **proponer_lote()})
             if ruta == "/api/arreglar/aplicar":
                 ident, hecho = arreglos.aplicar(q.get("plan") or {}, DATOS)
                 try:
-                    recolectar()
+                    if q.get("medir", True):
+                        recolectar()
                 except Exception as e:
                     hecho.append(f"(no pude volver a medir: {e})")
                 return self.responder(200, {"ok": True, "id": ident, "hecho": hecho})

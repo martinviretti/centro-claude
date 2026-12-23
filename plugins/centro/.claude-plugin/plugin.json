@@ -1,6 +1,6 @@
 {
   "name": "centro",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Audita tu Claude Code, abre un tablero local para ordenar skills, plugins y CLAUDE.md, y recomienda mejoras según tu perfil y la documentación oficial de Anthropic",
   "author": {
     "name": "Martín Viretti"

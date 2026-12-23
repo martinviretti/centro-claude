@@ -1,8 +1,10 @@
 # Centro de comando de Claude Code
 
+[![Pruebas](https://github.com/martinviretti/centro-claude/actions/workflows/pruebas.yml/badge.svg)](https://github.com/martinviretti/centro-claude/actions/workflows/pruebas.yml) · [English](README.en.md) · [Arquitectura](ARQUITECTURA.md)
+
 Un `/doctor` con tablero: un plugin de Claude Code que audita tu configuración entera, te muestra su estado en un panel local y te recomienda qué mejorar según la documentación oficial de Anthropic y según cómo trabajás vos.
 
-> **In English:** a Claude Code plugin that audits your whole setup (skills, plugins, agents, hooks, permissions, MCP, CLAUDE.md), scores it against Anthropic's official best practices, opens a local dashboard to fix things with one click, and tailors recommendations to your work profile through a short interview. It runs on your own Claude Code account (`claude -p`), reads no conversation content or secrets, and checks back weekly in the background.
+> **In English** ([full README](README.en.md)): a Claude Code plugin that audits your whole setup (skills, plugins, agents, hooks, permissions, MCP, CLAUDE.md), scores it against Anthropic's official best practices, opens a local dashboard to fix things with one click, and tailors recommendations to your work profile through a short interview. It runs on your own Claude Code account (`claude -p`), reads no conversation content or secrets, and checks back weekly in the background.
 
 ![Resumen general del tablero](docs/resumen.jpg)
 
@@ -11,6 +13,9 @@ Un `/doctor` con tablero: un plugin de Claude Code que audita tu configuración 
 - **Mide todo tu Claude Code, en solo lectura:** skills, plugins, agentes, hooks, conectores, permisos, cada CLAUDE.md global y de proyecto, y cómo usaste todo eso en tus últimas 50 sesiones. De las sesiones solo cuenta nombres de herramientas; nunca lee lo que hablaste.
 - **Lo compara con las buenas prácticas oficiales:** 35 prácticas, más de la mitad medidas en forma automática, cada una con el link a la página oficial. Incluye lo nuevo de diciembre de 2026: reglas `deny` en vez de "nunca" en CLAUDE.md, modo auto con `autoMode` bien configurado, reglas `allow` amplias, hooks `Stop` como verificación obligatoria y `REVIEW.md`.
 - **Arregla de verdad, desde el tablero:** cada chequeo en rojo, cada buena práctica que no cumplís y cada componente tiene un botón **Arreglar con Claude**. Claude revisa tus archivos y la documentación oficial y propone el cambio exacto: mandar una skill inútil a la papelera, reescribir una descripción, recortar un CLAUDE.md, agregar o quitar un permiso. Ves lo que sale y lo que entra; si lo aplicás, queda respaldo y un botón para deshacer.
+- **Plan de arreglos en lote:** un botón le pide a Claude los arreglos que más te sirven según tu perfil (hasta 8). Tildás cuáles querés y se aplican todos, cada uno con su respaldo.
+- **Historial con deshacer:** "Arreglos hechos" muestra qué se cambió y cuándo, con un Deshacer en cada uno.
+- **Si Claude se equivoca, reintenta:** antes de mostrarte un arreglo, el tablero lo valida. Si no se puede aplicar tal cual, le devuelve el error a Claude y le pide corregirlo.
 - **Decisiones rápidas:** también podés marcar en el inventario qué mantener, apagar o arreglar y aplicarlo todo junto.
 - **Recomienda según tu perfil:** `/centro:entrevista` te hace unas preguntas sobre tu trabajo, y las recomendaciones se ordenan según eso. Por ejemplo, si manejás datos de clientes, pesan más los permisos y la privacidad.
 - **Usa tu cuenta:** el asistente del tablero y las recomendaciones corren con `claude -p` en tu PC. No hay API key ni servidor externo.
@@ -19,6 +24,10 @@ Un `/doctor` con tablero: un plugin de Claude Code que audita tu configuración 
 ![Buenas prácticas comparadas con tu configuración](docs/buenas-practicas.jpg)
 
 ![Arreglar con Claude: el cambio exacto antes de aplicarlo](docs/arreglar.jpg)
+
+![Plan de arreglos en lote](docs/plan-arreglos.jpg)
+
+![Historial de arreglos con deshacer](docs/historial.jpg)
 
 ## Instalar
 
@@ -54,25 +63,16 @@ Sin el plugin tenés el tablero completo: decisiones aplicables, buenas práctic
 
 ## Cómo funciona
 
-```
-Claude Code ──/centro:abrir──▶ servidor.py (127.0.0.1, token por sesión)
-                                  │
-         recolectar.py ◀──────────┤  mide en solo lectura
-         aplicar.py    ◀──────────┤  aplica decisiones, con respaldo
-         claude -p     ◀──────────┤  asistente con tu cuenta, solo lectura
-         docs/         ◀──────────┘  documentación oficial, una página por archivo
-hooks/hooks.json ──SessionStart──▶ aviso.py (mide cada 7 días y avisa si empeoró)
-```
+La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee: arma el cambio exacto, con su fuente oficial. Lo aplica código determinístico, que valida antes de escribir, solo toca configuración de Claude Code, respalda y permite deshacer. El detalle, con diagramas de cada flujo, decisiones de diseño, seguridad y API local, está en [ARQUITECTURA.md](ARQUITECTURA.md).
 
 | Archivo | Rol |
 |---|---|
 | `plugins/centro/app/recolectar.py` | Relevamiento de solo lectura. De `env` toma solo los nombres de las variables. No lee headers ni tokens de MCP, ni texto de hooks, ni conversaciones. |
-| `plugins/centro/app/servidor.py` | Tablero local: escucha solo en `127.0.0.1` y pide un token por sesión. Guarda los datos en `~/.claude/plugins/data/centro-centro-claude/` y se apaga solo tras 3 horas sin uso. |
-| `plugins/centro/app/aplicar.py` | Aplica lo que decidiste: apaga o prende skills y plugins, y arregla encabezados. Antes valida el JSON y deja respaldo. |
-| `plugins/centro/app/arreglos.py` | Aplica los arreglos que propone Claude: valida el plan entero antes de escribir, solo toca configuración de Claude Code (CLAUDE.md, skills, agentes, comandos y permisos por clave), guarda respaldo, manda a la papelera en vez de borrar y deshace. |
-| `plugins/centro/app/aviso.py` | Hook de inicio de sesión. Tarda milisegundos y nunca falla hacia afuera. |
-| `plugins/centro/app/practicas_base.json` | Las buenas prácticas, en castellano, con su fuente oficial. |
-| `plugins/centro/app/index.html` | El tablero, en un solo archivo y sin dependencias. |
+| `plugins/centro/app/servidor.py` | Tablero local: escucha solo en `127.0.0.1` y pide un token por sesión. Llama a `claude -p` en solo lectura y valida sus planes, con reintento. Se apaga solo tras 3 horas sin uso. |
+| `plugins/centro/app/arreglos.py` | Aplica los arreglos: valida el plan entero antes de escribir, solo toca configuración de Claude Code (CLAUDE.md, skills, agentes, comandos y permisos por clave), guarda respaldo, manda a la papelera en vez de borrar y deshace. |
+| `plugins/centro/app/aplicar.py` | Decisiones rápidas: apaga o prende skills y plugins, y arregla encabezados, con respaldo. |
+| `plugins/centro/app/aviso.py` | Hook de inicio de sesión: tarda milisegundos y nunca falla hacia afuera. |
+| `plugins/centro/app/index.html` | El tablero, en un solo archivo y sin dependencias. `local.js` y `local2.js` lo conectan con el servidor local. |
 
 **Por qué la documentación va por archivo y no por MCP.** Algunas empresas bloquean los servidores MCP propios por política. El plugin baja `https://code.claude.com/docs/llms-full.txt`, lo parte en una página por archivo y lo renueva cada 7 días. Así el asistente puede buscar y citar la fuente igual.
 
@@ -85,7 +85,7 @@ hooks/hooks.json ──SessionStart──▶ aviso.py (mide cada 7 días y avisa
 
 ## Deshacer
 
-- **Arreglo con Claude:** botón Deshacer en el mismo cuadro, o los respaldos en `respaldos/arreglos/<fecha>/` (lo borrado está en `papelera/`).
+- **Arreglo con Claude:** botón Deshacer en el mismo cuadro o en "Arreglos hechos" (Decisiones), o los respaldos en `respaldos/arreglos/<fecha>/` (lo borrado está en `papelera/`).
 - **Decisión aplicada:** marcá la contraria y aplicá de nuevo, o restaurá `respaldos/settings-*.json` desde la carpeta de datos.
 - **Encabezado arreglado:** queda un `SKILL.md.bak` al lado del `SKILL.md`.
 - **Desinstalar:** `claude plugin uninstall centro@centro-claude`.
@@ -96,7 +96,7 @@ hooks/hooks.json ──SessionStart──▶ aviso.py (mide cada 7 días y avisa
 python pruebas/probar.py
 ```
 
-Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y mide sobre ella. También prueba el ciclo completo del aviso semanal. Nunca toca tu Claude Code real. Las capturas de este README salen de esa misma carpeta de ejemplo.
+Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer y siete casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS. Las capturas de este README salen de esa misma carpeta de ejemplo.
 
 ## Limitaciones
 

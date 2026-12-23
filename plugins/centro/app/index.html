@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="es-AR">
 <!--
-Centro de comando Claude Code. Diseño basado en Referencia-Claude.html.
-Multiusuario: cada persona ve solo sus datos, en data/users/<id>/ de la base (privado incluso para el dueño).
-Los escribe su propio Claude Code con el kit (kit/centro_claude.py, solo lectura). No hay datos de ejemplo ni datos publicados.
+Centro de comando de Claude Code: el tablero, en un solo archivo sin dependencias.
+Habla con window.claude.use('db' | 'user' | 'sample' | 'mcp'), que en esta versión implementa local.js contra
+servidor.py (127.0.0.1). local2.js reemplaza las pantallas propias de la versión local. Ver ARQUITECTURA.md.
 -->
 <head>
 <meta charset="utf-8">
@@ -175,9 +175,7 @@ return `<section class="panel"><div class="ph"><h2>Historial</h2>${tabs({puntaje
 function segments(){return `<div class="cards">${segmentsData().map(s=>`<button class="panel padded stack" ${A('segment',s.id)}><div class="between"><h2>${E(s.nombre)}</h2>${I('right','blue')}</div><p>${E(s.desc)}</p><div class="track"><i style="width:${100*s.used/s.cantidad}%"></i></div><div class="between small"><span>${s.used} de ${s.cantidad} con uso</span><b>${s.usos} usos</b></div></button>`).join('')}</div>`}
 function agents(){const list=Object.entries(D.subagentes||{}).sort((a,b)=>b[1]-a[1]);return `<section class="panel"><div class="ph"><h2>Invocaciones por subagente</h2><b>${n(list.reduce((a,b)=>a+b[1],0))} en total</b></div>${bars(list.map(([k,v])=>[k,v,k]),'agent')}</section>${btn('bot','Ver agentes instalados','type','agente')}`}
 function recs(){let arr=cs.filter(c=>c.rec==='apagar'&&tokenItems().includes(c));return `<section class="panel"><div class="ph"><h2>Por recomendación</h2>${link('Ver sin decidir','filter','pending')}</div>${Object.entries(rec).map(([k,t])=>`<button class="entry" ${A('rec',k)}><div class="between">${pill(k)}<span class="row">${cs.filter(c=>c.rec===k).length} componentes ${I('right')}</span></div></button>`).join('')}</section><section class="panel padded stack"><h2>Contexto para revisar</h2><p>Las ${arr.length} skills y plugins sugeridos para apagar suman aproximadamente ${n(sum(arr,'tokens'))} tokens en la lista. El ahorro efectivo depende de cómo se cargue el contexto.</p>${link('Revisar componentes','potential')}</section>${btn('pulse','Activos sin uso en el período','filter','unused')}`}
-function decisions(){let list=[...dec].filter(([id,d])=>d.decision&&(!queue||(queue==='done')===!!d.aplicado));
-const pend=[...dec.values()].filter(d=>d.decision&&(!d.aplicado||d.decision_aplicada!==d.decision)).length;
-return `${pend?`<section class="panel padded stack"><div class="between wrap"><h2>${pend} decisiones por aplicar</h2>${btn('save','Copiar instrucción para Claude Code','copiarAplicar','','primary')}</div><p>Pegala en Claude Code (app de escritorio). Te muestra qué va a cambiar, lo prueba primero y lo aplica con tu OK, dejando copia de respaldo. Después actualiza el tablero.</p></section>`:''}<section class="panel"><div class="ph">${tabs(live?{'':'Todas',todo:'Pendientes',done:'Aplicadas'}:{'':'Borradores'},queue,'queue')}${link('Abrir inventario','go','inventory')}</div>${list.map(([id,d])=>`<button class="entry" ${A('component',id)}><div class="between wrap"><b>${E(d.nombre)}</b>${pill(d.decision)}</div><p>${date(d.fecha)} · ${d.aplicado?'Aplicada el '+E(d.aplicado):live?'Pendiente de aplicar':'Borrador local'}</p></button>`).join('')||empty('No hay decisiones en esta vista.')}</section>`}
+function decisions(){return ''} // la versión local está en local2.js (Decisiones con Ver qué cambiaría y Aplicar ahora)
 function forYou(){const list=buenas().filter(p=>p.e!=='cumple').slice(0,4);return `<section class="panel"><div class="ph"><h2>Buenas prácticas para vos</h2>${perfil?link('Ver todas','go','guides'):link('Completá tu perfil','go','profile')}</div>${list.map(p=>`<button class="entry" ${A('go','guides')}><div class="between wrap"><b>${E(p.titulo)}</b><span class="row">${p.k?'<span class="badge blue">Clave para vos</span>':''}${estPill(p.e)}</span></div><p>${E(p.estado==='manual'&&!auto.get(p.id)?'No se mide solo: autoevaluala.':p.evidencia)}</p></button>`).join('')||empty('Cumplís todas las prácticas medidas.')}</section>`}
 function guides(){
 const bs=buenas(),cnt=e=>bs.filter(p=>p.e===e).length,tot=bs.length||1;
@@ -320,8 +318,6 @@ case 'view':go('inventory',saved[v].filters);break;
 case 'drop':saved.splice(+v,1);save('views',saved);showViews();break;
 case 'export':download('decisiones.json',JSON.stringify({modo:live?'claude':'borradores',generado:D.generado,decisiones:Object.fromEntries(dec)},null,2),'application/json');break;
 case 'csv':csv();break;
-case 'copiar':copiar(instruccion());break;
-case 'copiarAplicar':copiar(instruccionAplicar());break;
 case 'copiarDocs':copiar(DOCS_URL);break;
 case 'modo':if(!pensando){modo=v;save('modo',v);render()}break;
 case 'nuevo':if(pensando)corte?.abort();chats[modo]=[];if(modo==='entrevista')propuesta=null;guardarChats();render();break;
@@ -339,7 +335,7 @@ requestAnimationFrame(()=>{if(document.activeElement===document.body&&!['go','cl
 async function guardar(path,data){try{await db.doc(path).set(data);return true}catch{flash('No se pudo guardar. Revisá la conexión.');return false}}
 addEventListener('hashchange',()=>{const id=fromHash(location.hash.slice(1));if(id&&id!==section)go(id)});
 // Datos de la persona: data/users/local/ en la base local que sirve servidor.py.
-const SLUG='',URL_TABLERO='';
+
 const LARGAS={i:'id',t:'tipo',n:'nombre',o:'origen',d:'desc',e:'estado',ut:'usos_total',uu:'ultimo_uso',uv:'usos_ventana',k:'tokens',l:'lineas',f:'flags',r:'rec',p:'por',s:'segmento',m:'modelo'};
 let uid=null,base='',SEGS=null,PB=null,docsU={},paginas=new Map(),estadoCarga='cargando',unsub=null,cfg=null,histGuardando=false;
 const P=x=>base+'/'+x;
@@ -379,20 +375,9 @@ const u3=db.collection(P('lists/decisiones')).onSnapshot(snap=>{dec=new Map(snap
 const u4=db.collection(P('lists/autoeval')).onSnapshot(snap=>{auto=new Map(snap.docs.map(x=>[x.id,x.data()]));if(D&&quiet())render()},()=>{});
 unsub=()=>[u1,u2,u3,u4].forEach(f=>typeof f==='function'&&f())}
 // Pantalla de conexión
-function instruccion(){return 'En Claude Code: /centro:abrir mide de nuevo y abre este tablero.'}
-function instruccionAplicar(){return 'En Claude Code: /centro:recomendar arma el plan y aplica los cambios con tu OK.'}
 async function copiar(txt){try{await navigator.clipboard.writeText(txt);flash('Copiado. Pegalo en Claude Code (app de escritorio).')}catch{const t=$('#instr');if(t){t.focus();t.select()}flash('No pude copiar solo: seleccioné el texto, copialo con Ctrl+C.')}}
-function conectar(){
-const sin=estadoCarga==='sin-claude',err=estadoCarga==='error';
-return `<section class="panel padded stack doc"><h2>${D?'Actualizar tus datos':'Empezá conectando tu Claude Code'}</h2><p>Este tablero muestra la salud de <b>tu</b> Claude Code. Una página web no puede leer tu PC, así que lo hace tu Claude Code: lee tu configuración (solo lectura) y la guarda en tu espacio privado del tablero. Nadie más lo ve, ni el dueño del tablero.</p>
-${sin?'<div class="note">Abrí este tablero desde claude.ai con tu cuenta: fuera de claude.ai no puede leer ni guardar tus datos.</div>':err?'<div class="note">No pude cargar el tablero. Recargá la página.</div>':''}
-<ul><li><b>1.</b> Copiá la instrucción de abajo.</li><li><b>2.</b> Pegala en Claude Code, en la app de escritorio de Claude (trae las herramientas para escribir en artefactos). Te va a explicar qué hace y te pide permiso en cada paso.</li><li><b>3.</b> Cuando termine, este tablero se actualiza solo. Tarda unos minutos.</li></ul>
-<div class="row wrap">${btn('save','Copiar instrucción para Claude Code','copiar','','primary')}${D?'':`<small>${estadoCarga==='cargando'?'Buscando tus datos…':sin?'':'Esperando tus datos…'}</small>`}</div>
-<textarea id="instr" readonly rows="8" aria-label="Instrucción para Claude Code">${E(instruccion())}</textarea></section>
-<div class="split">${sec2('Qué lee (solo lectura)',['Tus settings: permisos, modo, modelo, plugins prendidos y la lista de hooks. De las variables de entorno, solo los nombres.','Tus skills, agentes, comandos y plugins: nombre, descripción, largo y si el encabezado está roto.','Cada CLAUDE.md: global, de cada proyecto donde usaste Claude Code y los que haya en tu carpeta de usuario (hasta 4 niveles).','Tus últimas 50 sesiones: solo nombres de herramientas, skills y subagentes usados, y horas activas.'])}
-${sec2('Qué NO lee ni guarda',['El contenido de tus conversaciones.','Valores de variables de entorno, tokens, headers o claves de servidores MCP.','Tus documentos, código o archivos de trabajo.','No cambia nada: aplicar decisiones es otro paso, que pedís vos.'])}</div>
-<section class="panel padded stack doc"><h2>Requisitos</h2><ul><li>Claude Code en la app de escritorio de Claude, con la misma cuenta con la que abrís este tablero.</li><li>Python 3 en tu PC (el script usa solo la biblioteca estándar).</li><li>Si no tenés alguno, Claude Code te lo va a decir antes de hacer nada.</li></ul></section>`}
 const sec2=(t,items)=>`<section class="panel padded stack doc"><h2>${t}</h2><ul>${items.map(x=>`<li>${x}</li>`).join('')}</ul></section>`;
+function conectar(){return ''} // la versión local está en local2.js (Tus datos y Volver a medir)
 function sinDatos(){
 $('#sidebar').innerHTML=`<div class="rail"><button class="logo" title="Claude Code" ${A('go','connect')}><svg width="32" height="32" viewBox="0 0 36 36">${Array.from({length:13},(_,i)=>`<path d="M17 18 L16 2 L20 2 L19 18Z" fill="currentColor" transform="rotate(${i*360/13} 18 18)"/>`).join('')}</svg></button>${icon('panel','Mostrar u ocultar navegación','collapse')}${icon('spark','Conectar','go','connect',section!=='about'?'chosen':'')}${icon('help','Cómo funciona','go','about',section==='about'?'chosen':'')}</div><div class="side"><div class="brand"><div><b>Claude Code</b><small>Control Center</small></div>${icon('left','Contraer menú','collapse')}</div><nav aria-label="Secciones"><div class="caption">Empezar</div><button class="navitem ${section!=='about'?'chosen':''}" ${A('go','connect')}>${I('spark')}Conectar mi Claude Code</button><button class="navitem ${section==='about'?'chosen':''}" ${A('go','about')}>${I('help')}Cómo funciona</button></nav><div class="foot"><div class="row"><i class="dot ojo"></i><b>Sin datos todavía</b></div><small>${estadoCarga==='cargando'?'Cargando…':'Conectá tu Claude Code'}</small></div></div>`;
 $('#top').innerHTML=`${icon('menu','Abrir menú','collapse','','phone')}<div class="row crumb"><b>${section==='about'?'Cómo funciona':'Conectar'}</b></div><div class="tools">${icon(document.documentElement.classList.contains('light')?'moon':'sun','Cambiar tema','theme')}</div>`;
@@ -409,7 +394,7 @@ async function docs(tool,input){
 if(mcpNs===undefined){try{mcpNs=await window.claude?.use?.('mcp')}catch{mcpNs=null}}
 if(!mcpNs){docsOk=false;throw Error('El conector oficial de documentación no está disponible en esta vista.')}
 try{const r=await mcpNs.callTool(DOCS_SERVER,tool,input);docsOk=true;return textoMCP(r).slice(0,14000)}
-catch(e){docsOk=false;throw Error(e?.code==='server_not_connected'||/not.?connected|not_found|unknown/i.test(e?.code+' '+e?.message)?'El conector "Claude Code Docs" no está agregado en tu cuenta de claude.ai.':'La documentación no respondió: '+(e?.message||e))}}
+catch(e){docsOk=false;throw Error(e?.code==='server_not_connected'||/not.?connected|not_found|unknown/i.test(e?.code+' '+e?.message)?'La documentación oficial no está disponible.':'La documentación no respondió: '+(e?.message||e))}}
 const corto=(s,max=12000)=>String(s||'').slice(0,max);
 const herramientas=()=>[
 {name:'buscar_doc',description:'Busca en la documentación oficial de Claude Code (code.claude.com/docs), en vivo. Consultas en inglés, con palabras clave. Devuelve fragmentos con título y link oficial.',inputSchema:{type:'object',properties:{consulta:{type:'string'}},required:['consulta']},execute:({consulta})=>docs('search_claude_code_docs',{query:String(consulta).slice(0,300)})},
@@ -452,11 +437,11 @@ const herrTxt={buscar_doc:'Buscó en la documentación',leer_doc:'Leyó la docum
 function burbuja(m,i){
 if(m.oculto)return '';
 return `<div class="msg ${m.role}" id="msg-${i}">${m.role==='user'?`<p>${E(m.content)}</p>`:`${(m.pasos||[]).length?`<details class="pasos"><summary>${m.pasos.length} consultas</summary>${m.pasos.map(p=>`<div>${E(p)}</div>`).join('')}</details>`:''}<div class="md">${m.content?md(m.content):'<p class="muted">Pensando…</p>'}</div>${m.error?`<p class="mal">${E(m.error)}</p>`:''}`}</div>`}
-function avisoDocs(){return docsOk===false?`<div class="note stack"><b>Falta el conector de la documentación oficial.</b><p>Para que el asistente consulte y cite la documentación en vivo, agregá en claude.ai un conector personalizado llamado exactamente <b>${DOCS_SERVER}</b> con esta URL: <code>${DOCS_URL}</code> (es el servidor oficial de Anthropic, solo lectura). Si tu organización no permite conectores personalizados, el asistente igual responde, marcando lo que no pudo verificar.</p><div>${btn('save','Copiar la URL','copiarDocs')}</div></div>`:''}
+function avisoDocs(){return ''} // la versión local está en local2.js (aviso de la documentación local)
 function asistente(){
 const h=chats[modo];
 return `<section class="panel"><div class="ph">${tabs(MODOS,modo,'modo')}<div class="row">${btn('refresh','Nueva conversación','nuevo')}</div></div>
-<div class="padded stack" style="padding-top:0"><p class="small">Usa tus datos del tablero (medidos el ${date(D.generado)}) y la documentación oficial de Claude Code en vivo${docsOk?' (conectada)':''}.</p>${avisoDocs()}${sampleOk===false?'<div class="note">El asistente usa Claude desde la página y solo funciona dentro de claude.ai, con el permiso que pide la primera vez. Si lo rechazaste, recargá la página para que lo vuelva a pedir.</div>':''}
+<div class="padded stack" style="padding-top:0"><p class="small">Usa tus datos del tablero (medidos el ${date(D.generado)}) y la documentación oficial de Claude Code en vivo${docsOk?' (conectada)':''}.</p>${avisoDocs()}${sampleOk===false?'<div class="note">El asistente no pudo usar Claude Code en esta PC: revisá que esté instalado y con la sesión iniciada.</div>':''}
 <div class="chat" id="chat" aria-live="polite">${h.map(burbuja).join('')||`<div class="empty">${E({entrevista:'Te hago unas preguntas para armar tu perfil y objetivos, y de paso te cuento cómo te puede ayudar Claude Code.',analisis:'Reviso toda tu configuración de Claude Code contra la documentación oficial y tu perfil, y te doy acciones concretas con su fuente.',pregunta:'Preguntá lo que quieras sobre Claude Code o tu configuración. Respondo con la documentación oficial y cito el link.'}[modo])}</div>`}</div>
 ${propuesta&&modo==='entrevista'?propuestaHTML():''}
 ${!h.length&&INICIO[modo]?`<div class="row">${btn('spark',modo==='entrevista'?'Empezar la entrevista':'Analizar ahora','empezar','','primary')}</div>`:`<div class="composer"><textarea id="chatin" rows="2" aria-label="Tu mensaje" placeholder="Escribí y apretá Enter (Shift+Enter para otra línea)">${E(chatIn)}</textarea><div class="row">${pensando?btn('x','Detener','detener'):btn('arrow','Enviar','enviar','','primary')}</div></div>`}
@@ -480,38 +465,9 @@ document.addEventListener('input',e=>{if(e.target.id==='chatin')chatIn=e.target.
 document.addEventListener('keydown',e=>{if(e.target.id==='chatin'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();const v=e.target.value.trim();if(v)conversar(v)}});
 
 // Cómo funciona: documentación del tablero, a la vista
-function about(){
-return `<section class="panel padded stack doc"><h2>En una línea</h2><p>Este tablero mide la salud de <b>tu</b> Claude Code contra las buenas prácticas oficiales de Anthropic, lo ordena según tu trabajo y te deja decidir qué cambiar. Cada persona ve solo lo suyo. Nada cambia en tu PC sin que vos lo pidas.</p></section>
-<div class="split">
-${sec2('Qué podés hacer acá',[
-'<b>Resumen, Actividad, Evolución:</b> puntaje de salud (12 chequeos ponderados), uso por segmento y su historia por medición.',
-'<b>Inventario:</b> cada skill, plugin, agente, conector y CLAUDE.md con su uso, tokens estimados, problemas detectados y una recomendación (mantener, apagar, revisar, arreglar). Filtrás, exportás a CSV y decidís.',
-'<b>Decisiones:</b> lo que marcás queda guardado. Para aplicarlo, copiás una instrucción y se la das a tu Claude Code, que te muestra qué va a cambiar y lo hace con tu OK (primero en prueba, con copia de respaldo).',
-'<b>Buenas prácticas:</b> 25 prácticas de la documentación oficial cruzadas con tu configuración, con su link. Las que no se pueden medir solas las autoevaluás.',
-'<b>Asistente:</b> te entrevista para armar tu perfil, analiza tu configuración completa y responde preguntas, consultando la documentación oficial en vivo y citando el link.',
-'<b>Mi perfil:</b> rol, tipo de trabajo, prioridades, si manejás datos de clientes y tu objetivo. Ordena las prácticas y marca las "clave para vos". No cambia el puntaje.'])}
-${sec2('De dónde salen los datos',[
-'<b>Tu Claude Code los junta.</b> Una página web no puede leer tu PC. Por eso, en "Mis datos" copiás una instrucción y se la pegás a Claude Code (app de escritorio). Te explica qué va a hacer, baja el kit de este tablero, corre un script de <b>solo lectura</b> y guarda el resultado en tu espacio privado.',
-'<b>Qué lee el script:</b> settings (permisos, modo, modelo, plugins, hooks; de env solo nombres), skills, agentes, comandos y plugins (nombre, descripción, largo), cada CLAUDE.md (global, de cada proyecto donde usaste Claude Code y los que haya en tu carpeta de usuario hasta 4 niveles), y de tus últimas 50 sesiones solo los nombres de herramientas usadas y las horas activas.',
-'<b>Qué no lee:</b> el contenido de tus conversaciones, valores de variables de entorno, tokens, headers de MCP, tus documentos ni tu código.',
-'<b>La documentación oficial</b> se consulta en vivo desde el servidor oficial de Anthropic (<a href="https://code.claude.com/docs" target="_blank" rel="noopener noreferrer">code.claude.com/docs</a>), así que siempre está al día y cada respuesta trae el link a la página.'])}
-</div>
-<div class="split">
-${sec2('Qué guarda y dónde',[
-'<b>Tu espacio privado en la base del tablero</b> (<code>data/users/&lt;tu id&gt;/</code>): resumen y configuración medida, inventario, decisiones, autoevaluaciones, perfil, último análisis e historial. Es privado incluso para el dueño del tablero.',
-'<b>En este navegador:</b> tema, densidad, filtros guardados y las conversaciones del asistente.',
-'<b>En tu PC:</b> el kit en <code>~/.centro-claude/kit</code> y, si aplicás decisiones, las copias de respaldo de tus settings ahí mismo.'])}
-${sec2('Límites (leelos)',[
-'<b>Es una foto:</b> muestra lo que se midió la última vez que conectaste. Si cambiás algo, volvé a conectar desde "Mis datos".',
-'<b>Requisitos:</b> Claude Code en la app de escritorio de Claude (trae las herramientas para escribir en artefactos) y Python 3. La terminal sola puede no tenerlas.',
-'<b>El asistente</b> trabaja con el resumen medido, no con el texto completo de cada archivo; cuando haga falta, te dice qué pedirle a tu Claude Code. Para citar la documentación necesita el conector oficial agregado en claude.ai (el asistente te avisa si falta).',
-'<b>No ve</b> la configuración administrada por tu empresa ni carpetas más profundas que 4 niveles dentro de tu usuario que no hayas abierto con Claude Code.',
-'<b>Lo que va a Claude:</b> cuando usás el asistente, los datos que consulta viajan a Claude como en cualquier chat, con tu cuenta.'])}
-</div>
-<section class="panel padded stack doc"><h2>Cómo deshacer</h2><ul><li>Una decisión no aplicada: abrí el componente y tocá "Quitar decisión".</li><li>Una aplicada: marcá la contraria (por ejemplo, Mantener) y volvé a aplicar, o restaurá la copia de respaldo que deja el kit.</li><li>Tus datos del tablero: pedile a tu Claude Code que borre los documentos de <code>data/users/&lt;tu id&gt;/</code>.</li></ul></section>`}
+function about(){return ''} // la versión local está en local2.js (Cómo funciona, versión local)
 
 theme();start();
-
 </script>
 <script src="local2.js"></script>
 </body>

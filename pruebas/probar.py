@@ -115,6 +115,31 @@ with tempfile.TemporaryDirectory() as t:
             ok(True, f"rechaza {r['tipo']} en {Path(r.get('archivo', r.get('clave', ''))).name}")
     ok((cl / "settings.json").read_text("utf-8") == st_antes, "un plan rechazado no escribe nada")
 
+    print("Propuestas de Claude (simulado): reintento y lote")
+    arreglos.H, arreglos.CL = hogar.resolve(), (hogar / ".claude").resolve()
+    sys.argv = ["servidor.py", "--datos", str(datos)]
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("servidor_prueba", APP / "servidor.py")
+    srv = importlib.util.module_from_spec(spec); spec.loader.exec_module(srv)
+    bueno = {"resumen": "Agrego una regla", "pasos": [{"tipo": "ajuste", "op": "agregar", "clave": "permissions.deny", "valor": "Bash(git clean *)"}]}
+    malo = {"resumen": "Edito algo", "pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "texto que no existe", "despues": "x"}]}
+    pedidos = []
+    respuestas = iter(["<plan>" + json.dumps(malo) + "</plan>", "<plan>" + json.dumps(bueno) + "</plan>"])
+    srv.preguntar_claude = lambda prompt: (pedidos.append(prompt), next(respuestas))[1]
+    r = srv.proponer_arreglo({"tipo": "chequeo", "titulo": "prueba"})
+    ok(r["reintentos"] == 1 and r["plan"]["resumen"] == "Agrego una regla", "si el primer arreglo no se puede aplicar, reintenta y se queda con el bueno")
+    ok("no se pudo aplicar" in pedidos[1] and "exactamente una vez" in pedidos[1], "el reintento le dice a Claude qué falló")
+    srv.preguntar_claude = lambda prompt: "<planes>" + json.dumps({"arreglos": [bueno, malo]}) + "</planes>"
+    r = srv.proponer_lote()
+    ok(len(r["arreglos"]) == 1 and len(r["descartados"]) == 1, "el plan en lote se queda con los arreglos válidos y descarta el resto")
+    respuestas = iter(["<plan>no es json</plan>", "<plan>tampoco</plan>"])
+    srv.preguntar_claude = lambda prompt: next(respuestas)
+    try:
+        srv.proponer_arreglo({"tipo": "chequeo"}); ok(False, "con dos respuestas inválidas avisa el error")
+    except RuntimeError:
+        ok(True, "con dos respuestas inválidas avisa el error")
+    ok("Bash(git clean *)" not in (cl / "settings.json").read_text("utf-8"), "proponer nunca escribe")
+
 print()
 print("Todo bien." if not fallas else f"{len(fallas)} fallas.")
 sys.exit(1 if fallas else 0)
