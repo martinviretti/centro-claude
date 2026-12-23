@@ -197,7 +197,7 @@ Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
 
 Nunca toca tu Claude Code real.
 
-GitHub Actions (`.github/workflows/pruebas.yml`) corre las pruebas en cada push, en Windows, Linux y macOS, con Python 3.9 y 3.13.
+GitHub Actions (`.github/workflows/pruebas.yml`) corre las pruebas en cada push, en Windows y macOS con Python 3.9 y 3.13, y en Linux con 3.10 y 3.13 (Ubuntu 26.04 ya no ofrece 3.9).
 
 ## Cómo extender
 

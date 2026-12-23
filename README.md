@@ -96,7 +96,7 @@ La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee:
 python pruebas/probar.py
 ```
 
-Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer y siete casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS. Las capturas de este README salen de esa misma carpeta de ejemplo.
+Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer y siete casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS (Python 3.9 y 3.13; en Linux, 3.10 y 3.13). Las capturas de este README salen de esa misma carpeta de ejemplo.
 
 ## Limitaciones
 

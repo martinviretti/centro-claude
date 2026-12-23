@@ -87,7 +87,7 @@ The tests build a fake home folder and check, end to end:
 - fixes: apply, undo, and seven forbidden cases;
 - retry and batch planning, with a simulated Claude.
 
-They never touch your real setup. GitHub Actions runs them on every push on Windows, Linux and macOS.
+They never touch your real setup. GitHub Actions runs them on every push on Windows, Linux and macOS (Python 3.9 and 3.13; 3.10 and 3.13 on Linux).
 
 ## Limitations
 
