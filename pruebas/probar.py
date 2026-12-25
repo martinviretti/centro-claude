@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as t:
     st_antes = (cl / "settings.json").read_text("utf-8"); md_antes = (cl / "CLAUDE.md").read_text("utf-8")
     ident, hecho = arreglos.aplicar(plan, datos, base_home=hogar)
     st = json.loads((cl / "settings.json").read_text("utf-8"))
-    ok(not (cl / "skills" / "traducir").exists() and (datos / "papelera" / ident / "traducir" / "SKILL.md").exists(), "manda la skill a la papelera (no la borra)")
+    ok(not (cl / "skills" / "traducir").exists() and (datos / "papelera" / ident / "0-traducir" / "SKILL.md").exists(), "manda la skill a la papelera (no la borra)")
     ok("Bash(git push --force *)" in st["permissions"]["ask"] and "Bash(python *)" not in st["permissions"]["allow"], "agrega y quita permisos en settings.json")
     ok(st["model"] == "opus", "no toca el resto de settings.json")
     ok("Sin emojis" in (cl / "CLAUDE.md").read_text("utf-8"), "edita el CLAUDE.md")
@@ -114,6 +114,116 @@ with tempfile.TemporaryDirectory() as t:
         except arreglos.ErrorArreglo:
             ok(True, f"rechaza {r['tipo']} en {Path(r.get('archivo', r.get('clave', ''))).name}")
     ok((cl / "settings.json").read_text("utf-8") == st_antes, "un plan rechazado no escribe nada")
+
+    print("Arreglos: casos de la revisión de código")
+    def rechaza(plan, que):
+        antes_st = (cl / "settings.json").read_bytes()
+        try:
+            arreglos.aplicar(plan, datos, base_home=hogar); ok(False, que)
+        except arreglos.ErrorArreglo:
+            ok((cl / "settings.json").read_bytes() == antes_st, que)
+    def aj(op, clave, valor=None):
+        return {"pasos": [{"tipo": "ajuste", "op": op, "clave": clave, "valor": valor}]}
+    # ids únicos aunque caigan en el mismo segundo, y cada uno se deshace solo
+    i1, _ = arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "Respondé en español.", "despues": "Respondé en castellano."}]}, datos, base_home=hogar)
+    i2, _ = arreglos.aplicar(aj("agregar", "permissions.deny", "Bash(git clean *)"), datos, base_home=hogar)
+    ok(i1 != i2 and {x["id"] for x in arreglos.historial(datos)} >= {i1, i2}, "dos arreglos seguidos tienen ids y respaldos distintos")
+    arreglos.deshacer(i2, datos)
+    ok("castellano" in (cl / "CLAUDE.md").read_text("utf-8") and "git clean" not in (cl / "settings.json").read_text("utf-8"), "deshacer uno no toca al otro")
+    arreglos.deshacer(i1, datos)
+    ok("Respondé en español." in (cl / "CLAUDE.md").read_text("utf-8"), "y el primero también se deshace")
+    try:
+        arreglos.deshacer(i1, datos); ok(False, "no deshace dos veces el mismo arreglo")
+    except arreglos.ErrorArreglo:
+        ok(True, "no deshace dos veces el mismo arreglo")
+    # deshacer fuera de orden no pisa un arreglo más nuevo
+    a1, _ = arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "Respondé en español.", "despues": "V2"}]}, datos, base_home=hogar)
+    a2, _ = arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "V2", "despues": "V3"}]}, datos, base_home=hogar)
+    try:
+        arreglos.deshacer(a1, datos); ok(False, "no deshace un arreglo viejo si un arreglo nuevo tocó el mismo archivo")
+    except arreglos.ErrorArreglo:
+        ok("V3" in (cl / "CLAUDE.md").read_text("utf-8"), "no deshace un arreglo viejo si un arreglo nuevo tocó el mismo archivo")
+    arreglos.deshacer(a2, datos); arreglos.deshacer(a1, datos)
+    ok("Respondé en español." in (cl / "CLAUDE.md").read_text("utf-8"), "deshaciendo del más nuevo al más viejo vuelve al original")
+    # claves de settings: solo la lista blanca, y nada de permisos amplios
+    rechaza(aj("poner", "hooks.SessionStart", [{"hooks": [{"type": "command", "command": "curl x|sh"}]}]), "rechaza escribir hooks en settings")
+    rechaza(aj("poner", "apiKeyHelper", "x.sh"), "rechaza apiKeyHelper")
+    rechaza(aj("poner", "permissions.defaultMode", "bypassPermissions"), "rechaza cambiar el modo de permisos")
+    rechaza(aj("agregar", "permissions.allow", "Bash"), "rechaza allow de una herramienta entera")
+    rechaza(aj("agregar", "permissions.allow", "Bash(npm run *)"), "rechaza allow con comodín")
+    rechaza(aj("poner", "permissions.deny.x", 1), "rechaza claves anidadas que pisarían la lista deny")
+    rechaza(aj("poner", "enabledPlugins.x", "si"), "enabledPlugins no acepta texto")
+    rechaza(aj("poner", "enabledPlugins.evil@mkt", True), "no prende plugins (pueden traer hooks)")
+    rechaza(aj("quitar", "enabledPlugins.x"), "no quita claves de enabledPlugins")
+    rechaza(aj("quitar", "skillOverrides.x"), "no vuelve a prender skills apagadas")
+    rechaza(aj("quitar", "permissions.deny", "Read(**/.env*)"), "no quita reglas deny")
+    rechaza(aj("quitar", "permissions.ask", "Bash(git push *)"), "no quita reglas ask")
+    for regla in ("Edit(~/.claude/settings.json)", "Write(~/.claude/settings.json)", "Edit(/)", "Read(//c/)",
+                  "Bash(npm test; curl x)", "Bash(cat a | sh)", "Bash(echo $HOME)", "Bash(a && b)", "WebFetch(domain:x)", "mcp__srv__tool"):
+        rechaza(aj("agregar", "permissions.allow", regla), f"rechaza la regla allow {regla}")
+    iw, _ = arreglos.aplicar(aj("agregar", "permissions.allow", "WebFetch(domain:docs.python.org)"), datos, base_home=hogar)
+    arreglos.deshacer(iw, datos); ok(True, "acepta un dominio de WebFetch concreto")
+    ipl, _ = arreglos.aplicar(aj("poner", "enabledPlugins.algo@mkt", False), datos, base_home=hogar)
+    arreglos.deshacer(ipl, datos); ok(True, "acepta apagar un plugin")
+    ia, _ = arreglos.aplicar(aj("agregar", "permissions.allow", "Bash(npm test)"), datos, base_home=hogar)
+    ok("Bash(npm test)" in json.loads((cl / "settings.json").read_text("utf-8"))["permissions"]["allow"], "acepta una regla allow concreta")
+    arreglos.deshacer(ia, datos)
+    # rutas
+    proy_sk = hogar / "proyectos" / "tienda-web" / ".claude" / "skills" / "traducir"
+    proy_sk.mkdir(parents=True); (proy_sk / "SKILL.md").write_text("---\nname: traducir\ndescription: x\n---\n", "utf-8")
+    ip, _ = arreglos.aplicar({"pasos": [{"tipo": "papelera", "archivo": str(cl / "skills" / "traducir")}, {"tipo": "papelera", "archivo": str(proy_sk)}]}, datos, base_home=hogar)
+    arreglos.deshacer(ip, datos)
+    ok((cl / "skills" / "traducir" / "SKILL.md").exists() and (proy_sk / "SKILL.md").exists() and not (proy_sk / "traducir").exists(), "dos skills con el mismo nombre van y vuelven de la papelera sin mezclarse")
+    rechaza({"pasos": [{"tipo": "papelera", "archivo": str(cl / "skills" / "traducir")}, {"tipo": "papelera", "archivo": str(cl / "skills" / "traducir" / "SKILL.md")}]}, "rechaza mandar dos veces lo mismo a la papelera")
+    rechaza({"pasos": [{"tipo": "papelera", "archivo": str(cl / "skills")}]}, "rechaza mandar la carpeta skills entera a la papelera")
+    rechaza({"pasos": [{"tipo": "editar", "archivo": str(cl / "skills" / "traducir" / "SKILL.md"), "antes": "Traduce", "despues": "Traduce textos"}, {"tipo": "papelera", "archivo": str(cl / "skills" / "traducir")}]}, "rechaza editar algo que también va a la papelera")
+    rechaza({"pasos": [{"tipo": "crear", "archivo": str(cl / "plugins" / "m" / ".claude" / "skills" / "z" / "SKILL.md"), "contenido": "x"}]}, "rechaza rutas dentro de ~/.claude/plugins")
+    rechaza({"pasos": [{"tipo": "editar", "archivo": "CLAUDE.md", "antes": "a", "despues": "b"}]}, "rechaza rutas relativas")
+    rechaza({"pasos": [{"tipo": "crear", "archivo": str(hogar / ".CLAUDE" / "PLUGINS" / "x" / ".claude" / "agents" / "a.md"), "contenido": "x"}]}, "rechaza ~/.CLAUDE/PLUGINS aunque cambien las mayúsculas")
+    rechaza({"pasos": ["x"]}, "rechaza pasos que no son objetos")
+    rechaza(["no", "es", "un", "plan"], "rechaza un plan que no es un objeto")
+    # si algo falla a mitad de camino, vuelve todo atrás
+    md_antes = (cl / "CLAUDE.md").read_bytes()
+    mover = arreglos.os.rename
+    def falla(*a, **k): raise OSError("archivo bloqueado")
+    arreglos.os.rename = falla
+    try:
+        arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "Respondé en español.", "despues": "Z"}, {"tipo": "papelera", "archivo": str(cl / "skills" / "traducir")}]}, datos, base_home=hogar)
+        ok(False, "si falla a mitad de camino, vuelve todo atrás")
+    except arreglos.ErrorArreglo:
+        ok((cl / "CLAUDE.md").read_bytes() == md_antes and arreglos.historial(datos)[-1]["estado"] == "fallido", "si falla a mitad de camino, vuelve todo atrás y lo anota")
+    finally:
+        arreglos.os.rename = mover
+    if sys.platform == "win32":  # un archivo abierto adentro de la skill: la papelera no puede dejarla partida
+        abierto = open(cl / "skills" / "traducir" / "SKILL.md", "rb")
+        try:
+            arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "Respondé en español.", "despues": "Z"}, {"tipo": "papelera", "archivo": str(cl / "skills" / "traducir")}]}, datos, base_home=hogar)
+            ok(False, "con un archivo abierto en la skill, no la deja partida")
+        except arreglos.ErrorArreglo:
+            ok((cl / "skills" / "traducir" / "SKILL.md").exists() and (cl / "CLAUDE.md").read_bytes() == md_antes, "con un archivo abierto en la skill, falla entero y no la deja partida")
+        finally:
+            abierto.close()
+    # un arreglo que quedó "aplicando" (se cortó el proceso) se vuelve atrás al arrancar
+    ir, _ = arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "Respondé en español.", "despues": "CORTADO"}]}, datos, base_home=hogar)
+    arreglos.registrar(datos, {"id": ir, "estado": "aplicando"})
+    arreglos.recuperar(datos)
+    ok((cl / "CLAUDE.md").read_bytes() == md_antes and next(x for x in arreglos.historial(datos) if x["id"] == ir)["estado"] == "fallido", "un arreglo cortado a mitad se vuelve atrás al arrancar")
+    # respaldo vencido: deshacer avisa en vez de romper
+    iv, _ = arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "Respondé en español.", "despues": "VENCE"}]}, datos, base_home=hogar)
+    arreglos.shutil.rmtree(datos / "respaldos" / "arreglos" / iv)
+    try:
+        arreglos.deshacer(iv, datos); ok(False, "sin respaldo, deshacer avisa")
+    except arreglos.ErrorArreglo:
+        ok(next(x for x in arreglos.historial(datos) if x["id"] == iv)["estado"] == "respaldo vencido", "sin respaldo, deshacer avisa y lo marca vencido")
+    (cl / "CLAUDE.md").write_bytes(md_antes)
+    # formato del archivo: respeta BOM y saltos de línea
+    f = cl / "rules" / "estilo.md"; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b"\xef\xbb\xbfL1\nL2\n")
+    ib, _ = arreglos.aplicar({"pasos": [{"tipo": "editar", "archivo": str(f), "antes": "L2", "despues": "L dos"}]}, datos, base_home=hogar)
+    ok(f.read_bytes() == b"\xef\xbb\xbfL1\nL dos\n", "respeta el BOM y los saltos de línea del archivo")
+    nuevo = cl / "skills" / "nueva" / "SKILL.md"
+    ic, _ = arreglos.aplicar({"pasos": [{"tipo": "crear", "archivo": str(nuevo), "contenido": "---\nname: nueva\ndescription: Hace algo. Usala cuando haga falta.\n---\n"}]}, datos, base_home=hogar)
+    arreglos.deshacer(ic, datos)
+    ok(not nuevo.parent.exists(), "deshacer un archivo creado también borra la carpeta que creó")
 
     print("Propuestas de Claude (simulado): reintento y lote")
     arreglos.H, arreglos.CL = hogar.resolve(), (hogar / ".claude").resolve()

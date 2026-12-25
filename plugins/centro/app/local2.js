@@ -103,18 +103,19 @@ ${pasos.length ? pasos.map((x, i) => pasoHtml(x, (a.cambios[i] || {}).texto || x
   modal('Arreglar con Claude' + (a.tema.titulo || a.tema.nombre ? ': ' + (a.tema.titulo || a.tema.nombre) : ''), h, true);
 }
 function proponerArreglo(tema) {
-  arreglo = { tema, estado: 'pensando' }; pintarArreglo();
-  centroApi('/api/arreglar/proponer', { tema }).then(r => { if (arreglo?.tema !== tema) return; Object.assign(arreglo, { estado: 'plan', plan: r.plan, cambios: r.cambios }); pintarArreglo(); })
-    .catch(e => { if (arreglo?.tema !== tema) return; Object.assign(arreglo, { estado: 'error', error: e.message }); pintarArreglo(); });
+  const yo = arreglo = { tema, estado: 'pensando' }; pintarArreglo();  // cada pedido tiene su objeto: una respuesta vieja no pisa a la nueva
+  centroApi('/api/arreglar/proponer', { tema }).then(r => { if (arreglo !== yo) return; Object.assign(yo, { estado: 'plan', plan: r.plan, cambios: r.cambios }); pintarArreglo(); })
+    .catch(e => { if (arreglo !== yo) return; Object.assign(yo, { estado: 'error', error: e.message }); pintarArreglo(); });
 }
+const repintarSiAbierto = yo => () => { if (arreglo === yo && $('#detail').open) pintarArreglo(); };
 const botonArreglar = val => `<div class="row wrap" style="margin-top:12px">${btn('spark', 'Arreglar con Claude', 'arreglar', val, 'primary')}</div>`;
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-action]'); if (!b) return;
   const a = b.dataset.action, v = b.dataset.val;
   if (a === 'arreglar') { e.stopPropagation(); const t = temaArreglo(v); if (t) proponerArreglo(t); return; }
   if (a === 'arreglarOtraVez' && arreglo) { e.stopPropagation(); proponerArreglo(arreglo.tema); return; }
-  if (a === 'arreglarAplicar' && arreglo?.plan) { e.stopPropagation(); accionLocal('arreglo', async () => { const r = await centroApi('/api/arreglar/aplicar', { plan: arreglo.plan }); Object.assign(arreglo, { estado: 'hecho', id: r.id, hecho: r.hecho }); histArreglos = null; flash('Arreglo aplicado. Hay copia de respaldo.'); }).then(pintarArreglo); return; }
-  if (a === 'arreglarDeshacer' && arreglo?.id) { e.stopPropagation(); accionLocal('deshacer', async () => { const r = await centroApi('/api/arreglar/deshacer', { id: arreglo.id }); Object.assign(arreglo, { estado: 'deshecho', hecho: r.hecho }); histArreglos = null; flash('Arreglo deshecho.'); }).then(pintarArreglo); return; }
+  if (a === 'arreglarAplicar' && arreglo?.plan) { e.stopPropagation(); const yo = arreglo; accionLocal('arreglo', async () => { const r = await centroApi('/api/arreglar/aplicar', { plan: yo.plan }); Object.assign(yo, { estado: 'hecho', id: r.id, hecho: r.hecho }); histArreglos = null; flash('Arreglo aplicado. Hay copia de respaldo.'); }).then(repintarSiAbierto(yo)); return; }
+  if (a === 'arreglarDeshacer' && arreglo?.id) { e.stopPropagation(); const yo = arreglo; accionLocal('deshacer', async () => { const r = await centroApi('/api/arreglar/deshacer', { id: yo.id }); Object.assign(yo, { estado: 'deshecho', hecho: r.hecho }); histArreglos = null; flash('Arreglo deshecho.'); }).then(repintarSiAbierto(yo)); return; }
   // agrega el botón a los detalles de chequeos y componentes, después de que el tablero los abra
   if (a === 'check' || a === 'component') setTimeout(() => {
     const cuerpo = document.querySelector('#detail .dialogbody'); if (!cuerpo || cuerpo.querySelector('[data-action=arreglar]')) return;
@@ -146,7 +147,7 @@ function panelArreglos() {
   const h = histArreglos || [];
   return `<section class="panel padded stack"><div class="between wrap"><h2>Arreglar con Claude</h2>${btn('spark', 'Armar plan de arreglos', 'planLote', '', 'primary')}</div>
 <p>Claude revisa toda tu configuración y propone los arreglos que más te sirven según tu perfil. Elegís cuáles aplicar; cada uno queda con respaldo y se puede deshacer.</p></section>
-<section class="panel"><div class="ph"><h2>Arreglos hechos</h2></div>${h.length ? h.map(x => `<article class="entry stack"><div class="between wrap"><b>${E(x.resumen || 'Arreglo')}</b>${x.estado === 'deshecho' ? '<span class="badge info"><i class="dot"></i>Deshecho</span>' : btn('refresh', 'Deshacer', 'deshacerArreglo', x.id)}</div><small>${E(x.fecha || x.id)}</small>${(x.cambios || []).length ? `<ul class="small">${x.cambios.map(c => `<li>${E(c)}</li>`).join('')}</ul>` : ''}</article>`).join('') : empty(histArreglos === null ? 'Cargando…' : 'Todavía no aplicaste arreglos.')}</section>`;
+<section class="panel"><div class="ph"><h2>Arreglos hechos</h2></div>${h.length ? h.map(x => `<article class="entry stack"><div class="between wrap"><b>${E(x.resumen || 'Arreglo')}</b>${x.estado === 'aplicado' ? btn('refresh', 'Deshacer' + cargando('deshacer'), 'deshacerArreglo', x.id) : `<span class="badge info"><i class="dot"></i>${E(x.estado === 'deshecho' ? 'Deshecho' : x.estado || '')}</span>`}</div><small>${E(x.fecha || x.id)}</small>${(x.detalle || []).length ? `<div class="note small">${x.detalle.map(E).join('<br>')}</div>` : ''}${(x.cambios || []).length ? `<ul class="small">${x.cambios.map(c => `<li>${E(c)}</li>`).join('')}</ul>` : ''}</article>`).join('') : empty(histArreglos === null ? 'Cargando…' : 'Todavía no aplicaste arreglos.')}</section>`;
 }
 const decisionsLocal = decisions;
 decisions = function () { return panelArreglos() + decisionsLocal.apply(this, arguments); };
@@ -158,7 +159,7 @@ function pintarLote() {
   else if (l.estado === 'error') h = `<div class="note">No pude armar el plan: ${E(l.error)}</div>${btn('refresh', 'Probar de nuevo', 'planLote', '', 'primary')}`;
   else if (l.estado === 'lista') {
     h = `<p>${l.arreglos.length} arreglos, del que más impacto tiene al que menos. Destildá los que no quieras.</p>` +
-      l.arreglos.map((a, i) => `<label class="entry stack" style="cursor:pointer"><div class="row"><input type="checkbox" data-lote="${i}" checked> <b>${E(a.plan.resumen || '')}</b></div><p>${E(a.plan.por_que || '')}</p>${/^https:\/\//.test(a.plan.fuente || '') ? ext(a.plan.fuente) : ''}<details><summary><small>Ver los cambios (${a.cambios.length})</small></summary>${(a.plan.pasos || []).map((p, j) => pasoHtml(p, (a.cambios[j] || {}).texto || p.tipo)).join('')}</details></label>`).join('') +
+      l.arreglos.map((a, i) => { const permisos = (a.plan.pasos || []).some(p => p.tipo === 'ajuste'); return `<label class="entry stack" style="cursor:pointer"><div class="row"><input type="checkbox" data-lote="${i}" ${permisos ? '' : 'checked'}> <b>${E(a.plan.resumen || '')}</b>${permisos ? ' <span class="badge ojo"><i class="dot"></i>Toca permisos: revisalo</span>' : ''}</div><p>${E(a.plan.por_que || '')}</p>${/^https:\/\//.test(a.plan.fuente || '') ? ext(a.plan.fuente) : ''}<details ${permisos ? 'open' : ''}><summary><small>Ver los cambios (${a.cambios.length})</small></summary>${(a.plan.pasos || []).map((p, j) => pasoHtml(p, (a.cambios[j] || {}).texto || p.tipo)).join('')}</details></label>`; }).join('') +
       (l.descartados?.length ? `<p><small>Descarté ${l.descartados.length} propuestas que no se podían aplicar tal cual.</small></p>` : '') +
       `<div class="row wrap">${btn('save', 'Aplicar los marcados', 'loteAplicar', '', 'primary')}${btn('x', 'Cancelar', 'close')}</div>`;
   } else if (l.estado === 'aplicando') h = `<p>Aplicando ${l.hechos.length + 1} de ${l.total}…</p>`;
@@ -179,15 +180,17 @@ document.addEventListener('click', e => {
     e.stopPropagation();
     const elegidos = [...document.querySelectorAll('#detail [data-lote]')].filter(x => x.checked).map(x => lote.arreglos[+x.dataset.lote]);
     if (!elegidos.length) return flash('No marcaste ningún arreglo.');
+    if (ocupadoLocal) return flash('Esperá a que termine lo que está en curso.');
+    ocupadoLocal = 'lote';  // mientras aplica, no se puede deshacer ni aplicar otra cosa
     Object.assign(lote, { estado: 'aplicando', total: elegidos.length, hechos: [] }); pintarLote();
     (async () => {
       for (const x of elegidos) {
         try { const r = await centroApi('/api/arreglar/aplicar', { plan: x.plan, medir: false }); lote.hechos.push({ ok: true, resumen: x.plan.resumen, hecho: r.hecho }); }
         catch (err) { lote.hechos.push({ ok: false, resumen: x.plan.resumen, error: err.message }); }
-        pintarLote();
+        if ($('#detail').open) pintarLote();
       }
       try { await centroApi('/api/recolectar', {}); } catch {}
-      lote.estado = 'hecho'; histArreglos = null; pintarLote(); render();
+      ocupadoLocal = ''; lote.estado = 'hecho'; histArreglos = null; if ($('#detail').open) pintarLote(); render();
     })();
   }
   if (a === 'deshacerArreglo' && v) {

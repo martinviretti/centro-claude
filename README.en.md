@@ -73,6 +73,10 @@ The design rule is **Claude proposes, the dashboard executes**. Claude only read
 - Nothing leaves your machine except what Claude Code already sends with your account when you use the assistant or a fix.
 - `claude -p` runs with `Read`, `Glob` and `Grep` only, plus deny rules on `settings.json`, `.claude.json`, credentials, `.env*`, `~/.ssh` and `~/.aws`. Claude can't write, run commands or read secrets.
 - `arreglos.py` rejects anything outside Claude Code configuration. That includes source code, `.env` files, paths outside your home folder, `settings.json` edited as text, and `env` keys.
+- Every plan is treated as untrusted input, since Claude may have read a third-party skill with hidden instructions. In `settings.json` a fix can only **tighten** things: add `deny` or `ask` rules, remove `allow` rules, turn plugins and skills off. The only thing it can open is one concrete `allow` rule for Bash or WebFetch, with no wildcards. In the batch plan those fixes start unticked so you review them. It never touches hooks or `env`, and never turns a plugin on.
+- Applying is all or nothing. If something fails halfway (say, a file is open in another program), everything is rolled back.
+- Undo won't overwrite a later change to the same file; it tells you where the backup is instead.
+- Backups copy whole files, `settings.json` included. They stay on your machine, in the data folder, and only the last 100 are kept.
 
 ## Tests
 
@@ -84,7 +88,7 @@ The tests build a fake home folder and check, end to end:
 
 - the measurement;
 - the weekly notice;
-- fixes: apply, undo, and seven forbidden cases;
+- fixes: apply, undo, rollback on failure, and more than 30 forbidden cases;
 - retry and batch planning, with a simulated Claude.
 
 They never touch your real setup. GitHub Actions runs them on every push on Windows, Linux and macOS (Python 3.9 and 3.13; 3.10 and 3.13 on Linux).

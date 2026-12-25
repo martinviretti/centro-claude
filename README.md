@@ -82,10 +82,13 @@ La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee:
 - No lee el contenido de tus conversaciones, los valores de variables de entorno, los tokens ni el código de tus proyectos.
 - El asistente y el botón Arreglar corren `claude -p` solo con herramientas de lectura (`Read`, `Glob`, `Grep`) y con reglas deny sobre `settings.json`, `.claude.json`, `.env` y credenciales: Claude no puede editar, ejecutar comandos ni leer secretos. Los cambios los aplica el tablero (`arreglos.py`, `aplicar.py`), y solo cuando vos lo confirmás.
 - `arreglos.py` rechaza cualquier archivo fuera de la configuración de Claude Code: código, `.env`, carpetas fuera de tu usuario, `settings.json` editado como texto o variables de entorno.
+- Trata cada plan como entrada no confiable (Claude pudo leer una skill de terceros con instrucciones escondidas). En `settings.json` un arreglo solo **cierra**: agrega reglas `deny` o `ask`, quita `allow`, apaga plugins y skills. Lo único que puede abrir es un `allow` concreto de Bash o WebFetch, sin comodines, y en el plan en lote esos arreglos vienen sin tildar para que los revises. Nunca toca hooks, `env` ni prende plugins.
+- Aplicar es todo o nada: si algo falla a mitad de camino (por ejemplo, un archivo abierto en otro programa), vuelve todo atrás.
+- Los respaldos copian archivos enteros, `settings.json` incluido: quedan solo en tu PC, en la carpeta de datos, y se guardan los últimos 100.
 
 ## Deshacer
 
-- **Arreglo con Claude:** botón Deshacer en el mismo cuadro o en "Arreglos hechos" (Decisiones), o los respaldos en `respaldos/arreglos/<fecha>/` (lo borrado está en `papelera/`).
+- **Arreglo con Claude:** botón Deshacer en el mismo cuadro o en "Arreglos hechos" (Decisiones), o los respaldos en `respaldos/arreglos/<id>/` (lo borrado está en `papelera/<id>/`). Si después de un arreglo cambiaste el mismo archivo, Deshacer no pisa tu cambio: te avisa y te dice dónde está el respaldo.
 - **Decisión aplicada:** marcá la contraria y aplicá de nuevo, o restaurá `respaldos/settings-*.json` desde la carpeta de datos.
 - **Encabezado arreglado:** queda un `SKILL.md.bak` al lado del `SKILL.md`.
 - **Desinstalar:** `claude plugin uninstall centro@centro-claude`.
@@ -96,7 +99,7 @@ La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee:
 python pruebas/probar.py
 ```
 
-Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer y siete casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS (Python 3.9 y 3.13; en Linux, 3.10 y 3.13). Las capturas de este README salen de esa misma carpeta de ejemplo.
+Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer, vuelta atrás si algo falla y más de 30 casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS (Python 3.9 y 3.13; en Linux, 3.10 y 3.13). Las capturas de este README salen de esa misma carpeta de ejemplo.
 
 ## Limitaciones
 

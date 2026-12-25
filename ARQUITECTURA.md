@@ -92,7 +92,19 @@ sequenceDiagram
 | `editar` | Reemplaza un texto que tiene que aparecer **exactamente una vez** | Reescribir la descripción de una skill |
 | `crear` | Crea un archivo que no existe | Un agente nuevo con `tools` acotadas |
 | `papelera` | Mueve una skill, agente o comando a `papelera/<id>/`; no lo borra | Una skill que nunca usaste |
-| `ajuste` | Cambia una clave de un `settings.json` por estructura (agregar, quitar o poner), sin reescribir el archivo como texto | Agregar `Bash(git clean *)` a `permissions.ask` |
+| `ajuste` | Cambia una clave de un `settings.json` por estructura, sin reescribir el archivo como texto. Solo claves de una lista blanca (ver abajo) | Agregar `Bash(git clean *)` a `permissions.ask` |
+
+**Lo que un `ajuste` puede hacer.** El plan lo escribe un modelo que leyó archivos de terceros (una skill bajada de internet puede traer instrucciones escondidas), así que `arreglos.py` lo trata como entrada no confiable. En `settings.json` solo deja **cerrar** cosas:
+
+| Clave | Permitido | Rechazado |
+|---|---|---|
+| `permissions.deny`, `permissions.ask` | agregar reglas | quitar reglas (abriría permisos) |
+| `permissions.allow` | quitar reglas; agregar **solo** un comando de Bash concreto, sin `*` ni `; \| & > < $` (`Bash(npm test)`), o un dominio de WebFetch (`WebFetch(domain:docs.python.org)`) | herramientas enteras, comodines, reglas de Read, Edit o Write (una `Edit(~/.claude/settings.json)` abriría todo lo demás) y herramientas MCP |
+| `enabledPlugins.<plugin>` | poner `false` | prender plugins (un plugin puede traer hooks) |
+| `skillOverrides.<skill>` | poner `"off"` | quitar la clave (volvería a prender la skill) |
+| cualquier otra (`hooks`, `env`, `apiKeyHelper`, `defaultMode`…) | nada | todo |
+
+Lo que quede afuera, Claude lo explica en el "por qué" para que lo hagas a mano. En el plan en lote, los arreglos con pasos `ajuste` aparecen **sin tildar**, con el detalle abierto y la etiqueta "Toca permisos: revisalo".
 
 **El reintento.** Si `preparar()` rechaza el plan (un texto que no coincide, una ruta prohibida, un encabezado que quedaría roto o un JSON inválido), el servidor le devuelve a Claude el error exacto y le pide corregirlo una vez. Si vuelve a fallar, el tablero muestra el motivo.
 
@@ -106,13 +118,18 @@ sequenceDiagram
 
 ### Historial y deshacer
 
-- Cada aplicación queda en `arreglos.json` (id, fecha, resumen, cambios, estado). Los respaldos van a `respaldos/arreglos/<id>/`, con un `manifiesto.json` que dice qué archivo era cada copia, si existía antes y adónde fue a parar lo mandado a la papelera.
+- Cada aplicación queda en `arreglos.json` (id, fecha, resumen, cambios, estado). El id es fecha y hora más 6 caracteres al azar, así dos arreglos en el mismo segundo no comparten respaldo. Los respaldos van a `respaldos/arreglos/<id>/`, con un `manifiesto.json` que dice qué archivo era cada copia, si existía antes, qué se escribió (su sha256), qué carpetas se crearon y adónde fue a parar lo mandado a la papelera.
+- **Aplicar es todo o nada.** Primero se escriben los archivos y después se mueve lo de la papelera, con un `rename` que mueve la carpeta entera o no la mueve (si un archivo de la skill está abierto en otro programa, falla sin dejarla partida). Si algo falla a mitad de camino, se vuelve todo atrás y el arreglo queda "fallido". Si el proceso se corta (se apagó la PC), al arrancar el servidor `arreglos.recuperar()` encuentra el arreglo en estado "aplicando" y lo revierte con el manifiesto.
 - **Deshacer** recorre el manifiesto al revés:
   - restaura las copias;
-  - borra lo que el arreglo había creado;
+  - borra lo que el arreglo había creado, y las carpetas vacías que creó;
   - recupera lo de la papelera.
 
-  Está en el cuadro del arreglo y en "Arreglos hechos", en Decisiones.
+  Antes de tocar nada compara cada archivo con lo que escribió el arreglo. Si cambió después (otro arreglo más nuevo o una edición tuya), no lo pisa: te pide deshacer primero los más nuevos o restaurar a mano. Solo se deshacen arreglos en estado "aplicado", y una sola vez.
+
+  Está en el cuadro del arreglo y en "Arreglos hechos", en Decisiones, que muestra también los estados "fallido", "deshecho" y "respaldo vencido" con su detalle.
+- **Los respaldos copian archivos enteros**, `settings.json` incluido (con lo que tenga en `env`). Se guardan los últimos 100; los más viejos se borran y su arreglo pasa a "respaldo vencido". Quedan en tu PC, en la carpeta de datos.
+- **Se respeta el formato** de cada archivo: si tenía BOM o saltos de línea de Windows, los mantiene.
 
 ### Aviso semanal
 
@@ -134,7 +151,8 @@ Sin el plugin, como en las empresas que solo permiten marketplaces aprobados, el
 
 - **Local y no en la nube.** Leer tu configuración y correr `claude -p` exige estar en tu PC. Una página web (por ejemplo, un artefacto de claude.ai) no puede hacer ninguna de las dos cosas.
 - **Claude propone y el tablero ejecuta.** Darle a Claude permiso de escritura delegaría en un modelo la decisión de qué tocar. Así, el modelo aporta criterio y contexto, y el código se ocupa de garantizar lo mismo cada vez: valida antes de escribir, solo toca archivos permitidos, respalda y deshace.
-- **`settings.json` por clave, nunca como texto.** Ese archivo puede tener variables de entorno con secretos. Claude no lo lee: ve `vista/config.json`, que tiene permisos y opciones pero de `env` solo los nombres. Por eso cambia permisos con pasos `ajuste`. Además, `arreglos.py` rechaza claves de `env`.
+- **`settings.json` por clave, nunca como texto.** Ese archivo puede tener variables de entorno con secretos. Claude no lo lee: ve `vista/config.json`, que tiene permisos y opciones pero de `env` solo los nombres. Por eso cambia permisos con pasos `ajuste`, y solo los de la lista blanca.
+- **Un plan automático solo cierra.** Prender un plugin, quitar una regla `deny` o agregar un `allow` amplio son justo lo que buscaría una instrucción escondida en una skill de terceros. Esas cosas las hacés vos a mano; el Centro te dice cuáles y por qué.
 - **La papelera en vez de borrar.** Equivocarse al sacar una skill no debería costar nada.
 - **La documentación por archivo y no por MCP.** Hay empresas que bloquean los servidores MCP propios por política. El servidor baja `llms-full.txt`, lo parte en una página por archivo con un índice y lo renueva cada 7 días. `claude -p` la busca con Grep y cita la línea `Source:`.
 - **El tablero habla con `window.claude.use(...)`.** `index.html` nació como artefacto de claude.ai y conserva esa interfaz: `db`, `user`, `sample`, `mcp`. `local.js` la implementa contra el servidor local: `db` es `base.json` por `/api/base` y `/api/doc`, y `sample` es `claude -p` por `/api/claude`. `local2.js` reemplaza las pantallas propias de la versión local y suma Arreglar, el plan en lote y el historial. Así el tablero no depende de dónde corre.
@@ -146,11 +164,14 @@ Sin el plugin, como en las empresas que solo permiten marketplaces aprobados, el
 | Riesgo | Cómo se cubre |
 |---|---|
 | Otra página o programa usa el tablero | Escucha solo en `127.0.0.1`, pide un token aleatorio por sesión (en la URL y en el header `X-Token`) y revisa el header `Host` contra DNS rebinding |
-| Claude lee secretos | `claude -p` corre con `--tools Read,Glob,Grep`, `--permission-mode dontAsk` y reglas `--disallowedTools` sobre `settings.json`, `.claude.json`, `.credentials.json`, `.env*`, `*secret*`, `*credential*`, `~/.ssh` y `~/.aws`. Las reglas `Read` también se aplican a Grep y Glob, según la documentación oficial ("best-effort") |
+| Claude lee secretos | `claude -p` corre con `--tools Read,Glob,Grep`, `--permission-mode dontAsk` y reglas `--disallowedTools` sobre `settings.json` y `settings.local.json` (de usuario y de cada proyecto), `.claude.json`, `.credentials.json`, `.mcp.json`, `.env*`, `*secret*`, `*credential*`, `*.pem`, `*.key`, `~/.ssh` y `~/.aws`. Las reglas `Read` también se aplican a Grep y Glob, según la documentación oficial ("best-effort") |
 | Claude cambia algo sin permiso | No tiene herramientas de escritura ni de shell |
-| Un plan toca lo que no debe | `arreglos.permitido()` solo acepta archivos dentro de tu carpeta de usuario: `CLAUDE.md`, `CLAUDE.local.md`, `REVIEW.md`, y `skills/`, `agents/`, `commands/`, `rules/` u `output-styles/` dentro de un `.claude/`. Los `settings.json` solo se tocan por clave. Rechaza `.env`, credenciales, llaves, `.git`, código y lo que esté fuera de tu usuario |
-| Un plan deja algo roto | Valida el plan entero antes de escribir: JSON válido, encabezado YAML sano y texto a reemplazar único. Si un paso falla, no se escribe nada |
-| Un arreglo no te gustó | Respaldo por arreglo, papelera y Deshacer |
+| Un plan toca lo que no debe | `arreglos.permitido()` solo acepta rutas absolutas dentro de tu carpeta de usuario: `CLAUDE.md`, `CLAUDE.local.md`, `REVIEW.md`, y algo **adentro** de `skills/`, `agents/`, `commands/`, `rules/` u `output-styles/` de un `.claude/` (nunca la carpeta entera). Los `settings.json` solo se tocan por clave. Rechaza `.env`, credenciales, llaves, `.git`, código, lo que esté fuera de tu usuario y las carpetas que maneja Claude Code (`~/.claude/plugins`, `projects`, `scheduled-tasks`), sin distinguir mayúsculas |
+| Un plan abre permisos | Lista blanca de claves y operaciones: solo cierra, salvo un `allow` concreto de Bash o WebFetch (ver "Lo que un `ajuste` puede hacer") |
+| Un plan mal armado | Valida el plan entero antes de escribir: JSON válido, encabezado YAML sano, texto a reemplazar único, tipos correctos y nada que se edite y vaya a la papelera a la vez. Un plan con forma rara da un error claro, no un error 500 |
+| Un arreglo falla a mitad de camino | Vuelve todo atrás; si se cortó el proceso, lo revierte al arrancar |
+| Un arreglo no te gustó | Respaldo por arreglo, papelera y Deshacer, que no pisa cambios posteriores |
+| Los respaldos guardan secretos | Copian `settings.json` entero: quedan solo en tu PC y se rotan (los últimos 100) |
 | Datos de conversaciones | `recolectar.py` solo cuenta nombres de herramientas, skills y subagentes de las sesiones. Nunca lee el texto |
 
 ## Carpeta de datos
@@ -192,7 +213,7 @@ Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
 
 - la medición y sus chequeos;
 - el aviso semanal completo;
-- `arreglos.py`: aplica los cuatro tipos de paso, deshace y rechaza siete casos prohibidos sin escribir nada;
+- `arreglos.py`: aplica los cuatro tipos de paso y deshace; rechaza sin escribir nada más de 30 casos prohibidos (hooks, reglas allow amplias, prender plugins, rutas relativas o internas, papeleras dobles, planes mal armados); prueba ids únicos, deshacer fuera de orden, la vuelta atrás si algo falla (en Windows, con un archivo abierto de verdad), la recuperación de un arreglo cortado, el respaldo vencido y que se respeten BOM y saltos de línea;
 - el reintento y el lote, con un Claude simulado.
 
 Nunca toca tu Claude Code real.
