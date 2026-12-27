@@ -454,7 +454,9 @@ pts = {"bien": 1, "info": 1, "ojo": 0.5, "mal": 0}
 puntaje = round(100 * sum(pts[c["estado"]] * c["peso"] for c in chequeos) / max(1, sum(c["peso"] for c in chequeos)))
 
 # ---------- buenas prácticas: estado de cada una contra tu configuración
-PB = json.loads((AQUI / "practicas_base.json").read_text("utf-8"))
+sys.path.insert(0, str(AQUI))
+import rutina  # la lista base más lo que sumó o retiró la rutina de esta persona
+PB = rutina.completas(sys.argv[sys.argv.index("--datos") + 1] if "--datos" in sys.argv else None)
 
 
 def evaluar(clave):

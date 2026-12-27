@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arreglos
+import arreglos, rutina
 
 APP = Path(__file__).resolve().parent
 args = sys.argv[1:]
@@ -28,6 +28,7 @@ INFO_F = DATOS / "servidor.json"
 USR = "data/users/local"
 DOCS_URL = "https://code.claude.com/docs/mcp"
 INACTIVO = 3 * 3600
+DIAS_PRACTICAS = float(os.environ.get("CENTRO_DIAS_PRACTICAS") or 15)  # 0 apaga la rutina de prácticas
 SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # ---------- base local: {path: {"data":..., "version": n}} ----------
@@ -67,7 +68,7 @@ def correr(cmd, timeout=180, entrada=None, cwd=None):
 
 def recolectar():
     salida = DATOS / "conexion.json"
-    code, out, err = correr([sys.executable, str(APP / "recolectar.py"), "--salida", str(salida)], timeout=240)
+    code, out, err = correr([sys.executable, str(APP / "recolectar.py"), "--salida", str(salida), "--datos", str(DATOS)], timeout=240)
     if code != 0:
         raise RuntimeError((err or out).strip().splitlines()[-1] if (err or out).strip() else "falló el recolector")
     c = json.loads(salida.read_text("utf-8"))
@@ -304,6 +305,36 @@ def proponer_lote(maximo=8, intentos=2):
         error = "; ".join(malos) or "no propusiste arreglos"
     raise RuntimeError("Claude no pudo armar arreglos aplicables: " + error[:300])
 
+candado_rutina = threading.Lock()
+
+def revisar_practicas():
+    """La rutina de prácticas de esta persona: su Claude Code compara la doc oficial con la lista y se valida acá."""
+    if not candado_rutina.acquire(blocking=False):
+        raise RuntimeError("La rutina de prácticas ya está corriendo.")
+    try:
+        asegurar_docs(dias=1)  # la documentación de hoy
+        armar_vista()
+        (VISTA / "practicas_actuales.json").write_text(json.dumps(rutina.actuales(DATOS), ensure_ascii=False, indent=1), "utf-8")
+        indice = VISTA / "docs" / "indice.md"
+        docs_de = time.strftime("%Y-%m-%d", time.localtime(indice.stat().st_mtime))
+        try:
+            respuesta = _json_de(preguntar_claude(rutina.prompt()), "rutina")
+            nuevas, obsoletas, descartes = rutina.validar(respuesta, rutina.urls_del_indice(indice), DATOS)
+        except Exception as e:
+            rutina.guardar(DATOS, [], [], docs_de, error=str(e) or type(e).__name__)
+            raise RuntimeError(f"La rutina de prácticas no pudo terminar: {e}")
+        antes = rutina.leer(DATOS)
+        rutina.guardar(DATOS, nuevas, obsoletas, docs_de)
+        sumadas = len(nuevas) - len(antes.get("nuevas", []))
+        retiradas = len(obsoletas) - len(antes.get("obsoletas", []))
+        try:
+            recolectar()
+        except Exception:
+            pass
+        return {"sumadas": sumadas, "retiradas": retiradas, "descartes": descartes}
+    finally:
+        candado_rutina.release()
+
 def docs_mcp(tool, entrada):
     if tool not in ("search_claude_code_docs", "query_docs_filesystem_claude_code_docs"):
         raise RuntimeError("herramienta no permitida")
@@ -350,6 +381,8 @@ class H(BaseHTTPRequestHandler):
                 return self.responder(200, {"rev": rev, "docs": {k: v["data"] for k, v in base.items()},
                                             "versiones": {k: v["version"] for k, v in base.items()}})
         nombre = "index.html" if u.path in ("/", "/index.html") else u.path.lstrip("/").removeprefix("kit/")
+        if nombre == "practicas_base.json":  # la lista que ve el tablero incluye lo que sumó la rutina de esta persona
+            return self.responder(200, json.dumps(rutina.completas(DATOS), ensure_ascii=False).encode("utf-8"), TIPOS[".json"])
         f = (APP / nombre).resolve()
         if f.parent != APP or f.suffix not in TIPOS or not f.exists():
             return self.responder(404, {"error": "no existe"})
@@ -399,6 +432,8 @@ class H(BaseHTTPRequestHandler):
                 return self.responder(200, {"ok": True, "hecho": hecho})
             if ruta == "/api/arreglar/historial":
                 return self.responder(200, {"ok": True, "historial": arreglos.historial(DATOS)})
+            if ruta == "/api/practicas/revisar":
+                return self.responder(200, {"ok": True, **revisar_practicas()})
             if ruta == "/api/docs":
                 return self.responder(200, {"ok": True, "resultado": docs_mcp(str(q.get("tool")), q.get("input") or {})})
             if ruta == "/api/cerrar":
@@ -422,10 +457,10 @@ def ya_corriendo():
     except Exception:
         return None
 
-def via_api(info, ruta, cuerpo):
+def via_api(info, ruta, cuerpo, timeout=300):
     req = urllib.request.Request(f"http://127.0.0.1:{info['puerto']}{ruta}", json.dumps(cuerpo).encode("utf-8"),
                                  {"X-Token": info["token"], "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=300) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
 def comandos():
@@ -433,6 +468,9 @@ def comandos():
     previo = ya_corriendo()
     if "--medir" in args:
         print(via_api(previo, "/api/recolectar", {})["salida"] if previo else recolectar())
+    if "--practicas" in args:
+        r = via_api(previo, "/api/practicas/revisar", {}, timeout=900) if previo else revisar_practicas()
+        print(f"Rutina de prácticas: {r['sumadas']} nuevas, {r['retiradas']} retiradas, {len(r['descartes'])} descartadas.")
     if "--poner" in args:
         nombre, archivo = arg("--poner"), args[args.index("--poner") + 2]
         if nombre not in ("perfil", "analisis"):
@@ -458,7 +496,7 @@ def comandos():
         print(f"Tus datos para leer: {VISTA} (documentación oficial en {VISTA / 'docs'}, empezá por indice.md)")
 
 def main():
-    if any(a in args for a in ("--medir", "--poner", "--vista")):
+    if any(a in args for a in ("--medir", "--poner", "--vista", "--practicas")):
         return comandos()
     previo = ya_corriendo()
     if previo:
@@ -497,6 +535,13 @@ def main():
             if time.time() - ultimo_uso > INACTIVO:
                 os._exit(0)
     threading.Thread(target=vigilar, daemon=True).start()
+    if base.get(f"{USR}/resumen") and rutina.toca(DATOS, DIAS_PRACTICAS) and exe_claude():
+        def rutina_de_fondo():
+            try:
+                print("Rutina de prácticas:", revisar_practicas(), flush=True)
+            except Exception as e:
+                print(e, flush=True)
+        threading.Thread(target=rutina_de_fondo, daemon=True).start()
     srv.serve_forever()
 
 if __name__ == "__main__":

@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory() as t:
     t = Path(t)
     hogar, datos = t / "hogar", t / "datos"
     hogar_demo.armar(hogar)
-    env = {**os.environ, "HOME": str(hogar), "USERPROFILE": str(hogar), "PYTHONIOENCODING": "utf-8", "CLAUDE_PLUGIN_DATA": str(datos)}
+    env = {**os.environ, "HOME": str(hogar), "USERPROFILE": str(hogar), "PYTHONIOENCODING": "utf-8", "CLAUDE_PLUGIN_DATA": str(datos),
+           "CENTRO_DIAS_PRACTICAS": "0"}  # la rutina llamaría al Claude Code real: se prueba aparte, simulada
 
     print("Medición")
     code, out, err = correr([str(APP / "servidor.py"), "--datos", str(datos), "--medir"], env)
@@ -253,6 +254,55 @@ with tempfile.TemporaryDirectory() as t:
     except RuntimeError:
         ok(True, "con dos respuestas inválidas avisa el error")
     ok("Bash(git clean *)" not in (cl / "settings.json").read_text("utf-8"), "proponer nunca escribe")
+
+    print("Rutina de prácticas (simulada)")
+    import rutina
+    os.environ.update({"HOME": str(hogar), "USERPROFILE": str(hogar)})  # recolectar() mide el hogar ficticio
+    docs = datos / "vista" / "docs"; docs.mkdir(parents=True, exist_ok=True)
+    (docs / "indice.md").write_text("# Documentación\n\n- Best practices | https://code.claude.com/docs/en/best-practices | en__best-practices.md\n"
+                                    "- Hooks | https://code.claude.com/docs/en/hooks-guide | en__hooks-guide.md\n", "utf-8")
+    respuesta = {"nuevas": [
+        {"titulo": "Usar /goal en corridas <b>largas</b>", "dice": "Para corridas sin nadie mirando, /goal deja una condición de cierre que se revisa en cada turno.", "area": "Verificación", "para": ["codigo", "inventado"], "fuente": "https://code.claude.com/docs/en/best-practices#let-claude-run-without-you"},
+        {"titulo": "Una práctica con fuente inventada", "dice": "Esto no sale de ninguna página oficial y no debería entrar a la lista.", "area": "Skills", "fuente": "https://ejemplo.com/docs"},
+        {"titulo": "Otra con área que no existe", "dice": "El área no está en la lista, así que se descarta aunque la fuente sea buena.", "area": "Marketing", "fuente": "https://code.claude.com/docs/en/hooks-guide"},
+        {"titulo": "/clear entre tareas que no tienen que ver", "dice": "Repite una práctica que ya existe con el mismo título exacto.", "area": "Sesiones", "fuente": "https://code.claude.com/docs/en/best-practices"},
+        "no soy un objeto"],
+      "obsoletas": [{"id": "ctx-compact", "motivo": "La compactación ahora es automática y casi nunca hace falta pedirla.", "fuente": "https://code.claude.com/docs/en/best-practices"},
+                    {"id": "no-existe", "motivo": "Una práctica que no está en la lista base.", "fuente": "https://code.claude.com/docs/en/best-practices"},
+                    {"id": "md-corto", "motivo": "corto", "fuente": "https://code.claude.com/docs/en/best-practices"}]}
+    pedidos = []
+    srv.preguntar_claude = lambda prompt: (pedidos.append(prompt), "Listo.\n<rutina>" + json.dumps(respuesta, ensure_ascii=False) + "</rutina>")[1]
+    r = srv.revisar_practicas()
+    ok(r["sumadas"] == 1 and r["retiradas"] == 1 and len(r["descartes"]) == 6, f"suma 1, retira 1 y descarta 6 respuestas que no se pueden confiar ({r})")
+    pb = rutina.completas(datos)
+    nueva = next((x for x in pb["practicas"] if x.get("de") == "rutina"), None)
+    ok(nueva and nueva["chequeo"] == "manual" and "<" not in nueva["titulo"] and nueva["para"] == ["codigo"], "la práctica nueva queda manual, sin HTML y con segmentos conocidos")
+    ok(nueva and nueva["titulo"] == "Usar /goal en corridas largas", "saca las etiquetas HTML del título")
+    ok(nueva and pb["fuentes"][nueva["fuente"]][1] == "https://code.claude.com/docs/en/best-practices" and nueva["ancla"] == "#let-claude-run-without-you", "su fuente es la página oficial del índice, con su ancla")
+    ok(not any(x["id"] == "ctx-compact" for x in pb["practicas"]) and pb["rutina"]["retiradas"][0]["id"] == "ctx-compact", "retira la práctica vieja y lo deja anotado con su motivo")
+    ok("practicas_actuales.json" in pedidos[0] and (datos / "vista" / "practicas_actuales.json").exists(), "le pasa a Claude la lista actual")
+    medido = json.loads((datos / "conexion.json").read_text("utf-8"))
+    bu = next(d["data"]["buenas"] for d in medido["docs"] if d["path"] == "resumen")
+    ok(nueva and bu.get(nueva["id"], [""])[0] == "manual" and "ctx-compact" not in bu, "el medidor usa la lista con lo que sumó y retiró la rutina")
+    r = srv.revisar_practicas()
+    ok(r["sumadas"] == 0 and r["retiradas"] == 0 and len(rutina.completas(datos)["rutina"]["retiradas"]) == 1, "una segunda vuelta con lo mismo no duplica nada")
+    srv.preguntar_claude = lambda prompt: (_ for _ in ()).throw(RuntimeError("Claude Code: no está logueado"))
+    antes = rutina.leer(datos)
+    try:
+        srv.revisar_practicas(); ok(False, "si Claude falla, avisa")
+    except RuntimeError:
+        d = rutina.leer(datos)
+        ok(d["nuevas"] == antes["nuevas"] and "logueado" in d["error"] and not rutina.toca(datos, 15), "si Claude falla, conserva lo que había, anota el error y no reintenta el mismo día")
+    ok(not rutina.toca(datos, 0), "CENTRO_DIAS_PRACTICAS=0 apaga la rutina")
+    # el aviso de la sesión siguiente
+    est = json.loads((datos / "aviso.json").read_text("utf-8")) if (datos / "aviso.json").exists() else {}
+    est["practicas"] = {"revisado": "2026-01-01", "nuevas": 0, "obsoletas": 0, "lanzado": time.time() - 100}
+    est.pop("pendiente", None)
+    (datos / "aviso.json").write_text(json.dumps(est), "utf-8")
+    code, out, _ = correr([str(APP / "aviso.py")], {**env, "CENTRO_DIAS_PRACTICAS": "15"})
+    ok(code == 0 and "1 buenas prácticas nuevas" in out and "1 que ya no hacen falta" in out, "en la sesión siguiente avisa lo que encontró la rutina")
+    code, out, _ = correr([str(APP / "aviso.py")], {**env, "CENTRO_DIAS_PRACTICAS": "15"})
+    ok(code == 0 and out.strip() == "", "y lo avisa una sola vez")
 
 print()
 print("Todo bien." if not fallas else f"{len(fallas)} fallas.")

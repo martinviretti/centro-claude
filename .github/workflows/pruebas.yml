@@ -28,3 +28,74 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: python pruebas/probar.py
+
+  # Instala el Centro como lo haría alguien nuevo, en máquinas limpias, de las dos maneras:
+  # como plugin de Claude Code y sin plugin (abrir.cmd / abrir.sh). Sin cuenta logueada: no llama a Claude.
+  instalacion:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONIOENCODING: utf-8
+      CENTRO_DIAS_PRACTICAS: "0"  # la rutina de prácticas necesita una cuenta logueada
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Instalar Claude Code
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+      - name: Claude Code tiene los flags que usa el Centro
+        run: |
+          ayuda="$(claude --help)"
+          for f in --tools --allowedTools --disallowedTools --permission-mode --add-dir --setting-sources \
+                   --strict-mcp-config --no-session-persistence --output-format; do
+            echo "$ayuda" | grep -q -- "$f" || { echo "Falta $f en esta versión de Claude Code"; exit 1; }
+          done
+      - name: "Plugin: validar, agregar el marketplace e instalar"
+        run: |
+          claude plugin validate .
+          claude plugin validate plugins/centro
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then fuente="$GITHUB_REPOSITORY"; else fuente="$PWD"; fi
+          echo "Marketplace desde: $fuente"
+          claude plugin marketplace add "$fuente"
+          claude plugin install centro@centro-claude
+          claude plugin list
+      - name: "Plugin: el hook de inicio da la bienvenida, mide y después hace silencio"
+        run: |
+          raiz="$(dirname "$(dirname "$(find "$HOME/.claude/plugins" -path '*centro*' -name aviso.py | grep -v '/data/' | head -1)")")"
+          if [ ! -f "$raiz/hooks/hooks.json" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then raiz="$PWD/plugins/centro"; fi  # marketplace local: se carga en el lugar
+          test -f "$raiz/hooks/hooks.json" || { echo "No encontré el plugin instalado"; find "$HOME/.claude/plugins" -maxdepth 4; exit 1; }
+          echo "Plugin instalado en: $raiz"
+          export CLAUDE_PLUGIN_ROOT="$raiz" CLAUDE_PLUGIN_DATA="$HOME/.claude/plugins/data/centro-centro-claude"
+          cmd="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["SessionStart"][0]["hooks"][0]["command"])' "$raiz/hooks/hooks.json")"
+          salida="$(bash -c "$cmd")"; echo "$salida"
+          echo "$salida" | grep -q '"systemMessage"' || { echo "El hook no dio la bienvenida"; exit 1; }
+          python "$raiz/app/servidor.py" --datos "$CLAUDE_PLUGIN_DATA" --medir
+          salida="$(bash -c "$cmd")"; echo "[$salida]"
+          test -z "$salida" || { echo "Con una medición reciente el hook tendría que hacer silencio"; exit 1; }
+      - name: "Sin plugin: el lanzador abre el tablero y responde"
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then cmd //c abrir.cmd; else sh abrir.sh; fi
+          info="$HOME/.centro-claude/servidor.json"
+          for i in $(seq 1 90); do [ -f "$info" ] && break; sleep 2; done
+          test -f "$info" || { echo "El tablero no arrancó"; cat "$HOME/.centro-claude/servidor.log" 2>/dev/null; exit 1; }
+          puerto="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["puerto"])' "$info")"
+          token="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$info")"
+          for i in $(seq 1 15); do curl -sf "http://127.0.0.1:$puerto/" -o pagina.html && break; sleep 2; done
+          grep -q "<html" pagina.html
+          curl -sf -H "X-Token: $token" "http://127.0.0.1:$puerto/api/base" | python -c 'import json,sys; d=json.load(sys.stdin)["docs"]; assert "data/users/local/resumen" in d, "no hay medición"; print("Puntaje:", d["data/users/local/resumen"]["puntaje"])'
+          curl -sf -H "X-Token: $token" "http://127.0.0.1:$puerto/kit/practicas_base.json" | python -c 'import json,sys; print(len(json.load(sys.stdin)["practicas"]), "prácticas")'
+          code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$puerto/api/base")"
+          test "$code" = 403 || { echo "Sin token tendría que dar 403 y dio $code"; exit 1; }
+          curl -sf -X POST -H "X-Token: $token" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:$puerto/api/cerrar"

@@ -198,3 +198,38 @@ document.addEventListener('click', e => {
     accionLocal('deshacer', async () => { const r = await centroApi('/api/arreglar/deshacer', { id: v }); flash('Deshecho: ' + (r.hecho[0] || 'listo')); histArreglos = null; });
   }
 }, true);
+
+// ---------- Rutina de prácticas (pantalla Buenas prácticas) ----------
+// Cada 15 días el Centro le pide a tu Claude Code que compare la documentación oficial con la lista de prácticas.
+function panelRutina() {
+  const r = PB?.rutina || {};
+  const ret = r.retiradas || [];
+  const estado = r.revisado
+    ? `<p>Tu Centro revisó la documentación oficial por su cuenta el ${date(r.revisado)}${r.nuevas ? ` y sumó ${r.nuevas} ${r.nuevas === 1 ? 'práctica' : 'prácticas'} (marcadas con "Sumada por tu rutina")` : ''}.</p>`
+    : '<p>Tu Centro todavía no revisó la documentación por su cuenta.</p>';
+  return `<section class="panel padded stack"><div class="between wrap"><h2>Rutina de prácticas</h2>${btn('refresh', 'Revisar ahora' + cargando('rutina'), 'revisarPracticas')}</div>
+${estado}<p><small>Cada 15 días tu Claude Code, con tu cuenta y en solo lectura, compara la documentación oficial con esta lista: suma lo nuevo y retira lo que la documentación ya da por viejo. Cada cambio cita su página oficial. Tarda unos minutos y usa algo de tu plan.</small></p>
+${r.error ? `<div class="note small">El último intento no terminó: ${E(r.error)}. Se reintenta solo mañana.</div>` : ''}
+${ret.length ? `<details><summary><small>Retiradas porque la documentación cambió (${ret.length})</small></summary><ul class="small">${ret.map(x => `<li><b>${E(x.titulo)}</b>: ${E(x.motivo)} ${/^https:\/\//.test(x.url) ? ext(x.url) : ''}</li>`).join('')}</ul></details>` : ''}</section>`;
+}
+const guidesBase = guides;
+guides = function () { return panelRutina() + guidesBase.apply(this, arguments); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action]'); if (!b || b.dataset.action !== 'revisarPracticas') return;
+  e.stopPropagation();
+  accionLocal('rutina', async () => {
+    const r = await centroApi('/api/practicas/revisar', {});
+    flash(`Listo: ${r.sumadas > 0 ? r.sumadas + ' nuevas' : 'nada nuevo'}${r.retiradas > 0 ? ', ' + r.retiradas + ' retiradas' : ''}.`);
+    setTimeout(() => location.reload(), 1500);  // la lista de prácticas se carga al abrir el tablero
+  });
+}, true);
+// marca las prácticas que sumó la rutina
+const renderRutina = render;
+render = function () {
+  renderRutina.apply(this, arguments);
+  const propias = new Set((PB?.practicas || []).filter(x => x.de === 'rutina').map(x => x.titulo));
+  if (!propias.size) return;
+  document.querySelectorAll('article.entry h3').forEach(h => {
+    if (propias.has(h.textContent) && !h.querySelector('.badge')) h.insertAdjacentHTML('beforeend', ' <span class="badge info"><i class="dot"></i>Sumada por tu rutina</span>');
+  });
+};

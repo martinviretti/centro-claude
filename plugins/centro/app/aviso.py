@@ -5,15 +5,21 @@ Corre al abrir Claude Code y tarda milisegundos:
     en segundo plano (solo lectura) y sale sin decir nada.
   - En la sesión siguiente compara esa medición con la anterior. Si el puntaje bajó o apareció
     un chequeo en rojo, muestra un aviso de una línea. Si no empeoró nada, no dice nada.
+  - Cada CENTRO_DIAS_PRACTICAS días (15 por defecto) lanza la rutina de prácticas en segundo plano: el
+    Claude Code de la persona compara la documentación oficial con la lista de buenas prácticas. Si suma
+    o retira alguna, lo avisa en la sesión siguiente.
 Nunca falla hacia afuera: ante cualquier error sale con 0 y en silencio.
 """
 import json, os, subprocess, sys, time
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP))
+import rutina
 DATOS = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".centro-claude")
 USR = "data/users/local"
 DIAS = float(os.environ.get("CENTRO_DIAS") or 7)
+DIAS_PRACTICAS = float(os.environ.get("CENTRO_DIAS_PRACTICAS") or 15)
 ESTADO = DATOS / "aviso.json"
 
 
@@ -41,19 +47,44 @@ def decir(texto):
     print(json.dumps({"systemMessage": texto}, ensure_ascii=False))
 
 
-def medir_en_segundo_plano():
+def en_segundo_plano(*opciones):
     log = open(DATOS / "aviso.log", "ab")
     kw = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log, "cwd": str(DATOS)}
     if os.name == "nt":
         kw["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED, NEW_GROUP, NO_WINDOW
     else:
         kw["start_new_session"] = True
-    subprocess.Popen([sys.executable, str(APP / "servidor.py"), "--datos", str(DATOS), "--medir"], **kw)
+    subprocess.Popen([sys.executable, str(APP / "servidor.py"), "--datos", str(DATOS), *opciones], **kw)
+
+
+def rutina_de_practicas(est):
+    """Avisa lo que sumó la última rutina y, si toca, lanza la próxima. Devuelve True si dijo algo."""
+    p = rutina.leer(DATOS)
+    pend = est.get("practicas")
+    if pend and p.get("revisado") and p.get("revisado") != pend.get("revisado"):
+        est.pop("practicas")
+        ESTADO.write_text(json.dumps(est), "utf-8")
+        sumadas = len(p.get("nuevas", [])) - pend.get("nuevas", 0)
+        retiradas = len(p.get("obsoletas", [])) - pend.get("obsoletas", 0)
+        partes = ([f"{sumadas} buenas prácticas nuevas"] if sumadas > 0 else []) + ([f"{retiradas} que ya no hacen falta"] if retiradas > 0 else [])
+        if partes:
+            decir("Centro de Claude Code: la documentación oficial cambió; tu rutina encontró " + " y ".join(partes) + ". /centro:abrir para verlas.")
+            return True
+        return False
+    if pend and time.time() - pend["lanzado"] < 86400:
+        return False  # está corriendo o falló hoy: se reintenta mañana
+    if rutina.toca(DATOS, DIAS_PRACTICAS) and not est.get("pendiente"):
+        est["practicas"] = {"revisado": p.get("revisado", ""), "nuevas": len(p.get("nuevas", [])), "obsoletas": len(p.get("obsoletas", [])), "lanzado": time.time()}
+        ESTADO.write_text(json.dumps(est), "utf-8")
+        en_segundo_plano("--practicas")
+    return False
 
 
 def main():
-    if not DATOS.exists():
-        return
+    if os.environ.get("CLAUDE_PLUGIN_DATA"):
+        DATOS.mkdir(parents=True, exist_ok=True)  # Claude Code la crea recién cuando algo la nombra: el hook no la nombra
+    elif not DATOS.exists():
+        return  # sin plugin y sin haber abierto nunca el tablero: no hay nada que avisar
     r = resumen()
     est = leer(ESTADO, {})
     if not r:
@@ -61,6 +92,8 @@ def main():
             est["bienvenida"] = time.strftime("%Y-%m-%d")
             ESTADO.write_text(json.dumps(est), "utf-8")
             decir("Centro de Claude Code instalado: /centro:abrir abre el tablero con el estado de tu configuración.")
+        return
+    if rutina_de_practicas(est):
         return
     generado = r.get("generado", "")
     pend = est.get("pendiente")
@@ -86,7 +119,11 @@ def main():
     if edad >= DIAS:
         est["pendiente"] = {"generado": generado, "puntaje": int(r.get("puntaje") or 0), "rojos": rojos(r), "lanzado": time.time()}
         ESTADO.write_text(json.dumps(est), "utf-8")
-        medir_en_segundo_plano()
+        if not est.get("practicas"):  # la rutina también mide al terminar: no corren dos a la vez
+            en_segundo_plano("--medir")
+        else:
+            est.pop("pendiente")
+            ESTADO.write_text(json.dumps(est), "utf-8")
 
 
 if __name__ == "__main__":
