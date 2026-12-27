@@ -47,6 +47,10 @@ with tempfile.TemporaryDirectory() as t:
     ok(b["ver-review"][0] == "cumple", "encuentra el REVIEW.md")
     ok(b["sk-efectos"][0] == "parcial" and "publicar-post" in b["sk-efectos"][1], "marca la skill que publica sin disable-model-invocation")
     ok(b["md-mayusculas"][0] == "parcial", "marca las MAYÚSCULAS del CLAUDE.md")
+    ok(b["sk-encargos"][0] == "parcial" and "armar-release" in b["sk-encargos"][1] and "revisar-deps" not in b["sk-encargos"][1] and "elegir-lib" not in b["sk-encargos"][1], "marca la skill receta, no la que dice su objetivo ni la que tiene listas cortas")
+    ok(b["rut-recurrente"][0] == "cumple" and "1 tareas" in b["rut-recurrente"][1], "cuenta las tareas programadas")
+    ok(b["plan-no-defecto"][0] == "cumple", "sin plan mode por defecto, cumple")
+    ok(b["ver-ambicion"][0] == "manual", "pedir en grande queda como práctica manual")
     inv = [i for k, v in base.items() if k.startswith("data/users/local/lists/inventario/") for i in v["data"]["items"]]
     ok(any(i["n"] == "revisar-pr" and i["r"] == "mantener" for i in inv), "una skill usada queda en mantener")
     ok(any(i["n"] == "traducir" and i["r"] == "apagar" for i in inv), "una skill sin uso queda para apagar")

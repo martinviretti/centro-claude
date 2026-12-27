@@ -1,6 +1,6 @@
 {
  "_nota": "Buenas prácticas oficiales de Anthropic, en castellano. 'chequeo' es la clave que recolectar.py evalúa contra tu configuración; 'manual' si no se puede medir solo. 'para' son los segmentos o prioridades del perfil donde pesa más. 'revisado' es la fecha en que se contrastó con la documentación oficial.",
- "revisado": "2026-12-19",
+ "revisado": "2026-12-27",
  "fuentes": {
   "bp": [
    "Best practices for Claude Code",
@@ -41,6 +41,14 @@
   "blog": [
    "Rethinking Claude Code best practices",
    "https://claude.dev/blog/rethinking-claude-code-best-practices/"
+  ],
+  "dst": [
+   "Schedule recurring tasks in Claude Code Desktop",
+   "https://code.claude.com/docs/en/desktop-scheduled-tasks"
+  ],
+  "video": [
+   "Video: cambios en cómo usar Claude Code (dic. 2026)",
+   "https://youtu.be/fhwIQE1ehb0"
   ]
  },
  "practicas": [
@@ -479,6 +487,57 @@
    "para": [
     "costo",
     "privacidad"
+   ]
+  },
+  {
+   "id": "sk-encargos",
+   "area": "Skills",
+   "titulo": "Encargos, no recetas",
+   "dice": "Una skill que es una lista larga de pasos fijos ata al modelo a cómo se hacía antes y envejece con cada versión. Mejor: el objetivo, el criterio de \"listo\" y las restricciones; pasos exactos solo donde un error sale caro (la guía oficial lo llama grados de libertad).",
+   "fuente": "skbp",
+   "ancla": "#set-appropriate-degrees-of-freedom",
+   "chequeo": "sk_receta",
+   "para": [
+    "docs",
+    "meta",
+    "calidad"
+   ]
+  },
+  {
+   "id": "rut-recurrente",
+   "area": "Sesiones",
+   "titulo": "Rutinas para lo que se repite",
+   "dice": "Lo que hacés cada semana (limpiezas, docs, revisiones, triage) puede ser una tarea programada: un prompt con alarma. Las locales corren con la app abierta; las de la nube corren con la PC apagada, pero usan infraestructura de Anthropic: revisá la política de tu empresa antes de mandar repos con datos sensibles.",
+   "fuente": "dst",
+   "ancla": "",
+   "chequeo": "rutinas",
+   "para": [
+    "velocidad",
+    "meta"
+   ]
+  },
+  {
+   "id": "plan-no-defecto",
+   "area": "Sesiones",
+   "titulo": "Plan mode cuando hace falta, no siempre",
+   "dice": "Con los modelos actuales, iterar directo suele andar mejor que planificar todo antes. Plan mode sigue sirviendo para acotar el alcance o los tokens antes de un cambio grande, pero como modo de inicio frena más de lo que ayuda.",
+   "fuente": "video",
+   "ancla": "",
+   "chequeo": "plan_defecto",
+   "para": [
+    "velocidad"
+   ]
+  },
+  {
+   "id": "ver-ambicion",
+   "area": "Verificación",
+   "titulo": "Pedir en grande y anotar lo que no sale",
+   "dice": "Claude tiende a hacer la versión más chica de lo pedido: si querés la completa, decilo (\"be ambitious\"). Lo que todavía no le sale, anotalo en una lista para volver a probarlo con el próximo modelo.",
+   "fuente": "bp",
+   "ancla": "#write-a-specific-prompt",
+   "chequeo": "manual",
+   "para": [
+    "todos"
    ]
   }
  ]

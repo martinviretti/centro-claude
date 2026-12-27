@@ -34,6 +34,13 @@ def armar(h: Path):
     skill(cl, "traducir", "Traduce textos técnicos.")
     skill(cl, "planilla", "Genera planillas", roto=True)
     skill(cl, "publicar-post", "Publica el post del blog en producción. Usala cuando pidan publicar.")
+    skill(cl, "armar-release", "Arma la release del producto. Usala cuando pidan una release.",
+          "".join(f"{i}. Hacé el paso {i} tal cual.\n" for i in range(1, 15)))
+    skill(cl, "revisar-deps", "Revisa dependencias viejas. Usala cuando pidan revisar dependencias.",
+          "Objetivo: ninguna dependencia con vulnerabilidades conocidas.\n" + "".join(f"{i}. Paso {i}.\n" for i in range(1, 15)))
+    skill(cl, "elegir-lib", "Ayuda a elegir una librería. Usala cuando pidan comparar librerías.",
+          "Mirá:\n1. Uso.\n2. Licencia.\n3. Mantenimiento.\n\nY también:\n1. Tamaño.\n2. Tipos.\n3. Docs.\n4. Tests.\n5. Issues.\n\nAdemás:\n1. A.\n2. B.\n3. C.\n4. D.\n")
+    escribir(cl / "scheduled-tasks" / "limpieza-semanal" / "SKILL.md", "---\nname: limpieza-semanal\ndescription: Limpia ramas viejas.\n---\n\nLimpiá.\n")
     escribir(cl / "agents" / "buscador.md", "---\nname: buscador\ndescription: Busca en el código. Usalo para búsquedas amplias.\ntools: Read, Grep, Glob\nmodel: haiku\n---\n\nBuscá y resumí.\n")
     escribir(cl / "agents" / "escritor.md", "---\nname: escritor\ndescription: Escribe documentación.\n---\n\nEscribí docs.\n")
 

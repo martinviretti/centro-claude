@@ -175,6 +175,16 @@ for clave, inst in plugins_inst.items():
 ahora = time.time() * 1000
 SK_INFO, AG_INFO, MD_INFO = [], [], []
 RX_CUANDO = r"use (when|this|for)|usá|usala|úsala|cuando|when the user|when you|trigger"
+RX_NUM = re.compile(r"^\s*(\d+)[.)]\s", re.M)
+RX_PASO = re.compile(r"^#+\s*(paso|step)\s*\d+", re.I | re.M)
+RX_LISTO = re.compile(r"list[oa] cuando|terminad[oa] cuando|criterio|objetivo|done when|success|goal|definition of done|verif", re.I)
+
+
+def es_receta(texto):
+    """Una secuencia larga de pasos (una lista que llega al 10, u 8 encabezados "Paso N") sin decir el objetivo
+    ni cuándo está terminado. Varias listas cortas de criterios no cuentan."""
+    largo = max((int(n) for n in RX_NUM.findall(texto)), default=0) >= 10 or len(RX_PASO.findall(texto)) >= 8
+    return largo and not RX_LISTO.search(texto)
 
 
 def skill(p, origen, propia=True):
@@ -189,6 +199,9 @@ def skill(p, origen, propia=True):
         flags.append(("ojo", "La descripción no dice cuándo usarla (la guía oficial lo pide)"))
     if lineas > 500:
         flags.append(("ojo", f"SKILL.md de {lineas} líneas: la guía oficial sugiere menos de 500"))
+    receta = propia and es_receta(Path(p).read_text("utf-8", errors="replace"))
+    if receta:
+        flags.append(("ojo", "¿Receta? Una lista larga de pasos o reglas fijas y no dice el objetivo ni cuándo está listo"))
     if len(desc) > 1024:
         flags.append(("ojo", f"Descripción de {len(desc)} caracteres: muy larga para la lista de skills"))
     if propia and (p.parent.name in nombres_plugin_skill or nombre in nombres_plugin_skill):
@@ -209,7 +222,7 @@ def skill(p, origen, propia=True):
         rec, por = "mantener", "Se usa" if vent else "Uso ocasional"
     if not propia and rec == "apagar":  # apagarla es global por nombre: mejor revisarla en su proyecto
         rec, por = "revisar", por + " (skill de proyecto: revisala ahí)"
-    SK_INFO.append({"nombre": nombre, "desc": desc, "lineas": lineas, "dmi": bool((d or {}).get("disable-model-invocation")), "err": err, "on": not off})
+    SK_INFO.append({"nombre": nombre, "desc": desc, "lineas": lineas, "dmi": bool((d or {}).get("disable-model-invocation")), "err": err, "on": not off, "receta": receta})
     agregar(tipo="skill", nombre=nombre, origen=origen, desc=desc, estado="apagada" if off else "prendida",
             usos_total=total, ultimo_uso=fecha(ultimo), usos_ventana=vent, tokens=0 if off else tok(nombre, desc),
             lineas=lineas, flags=flags, rec=rec, por=por)
@@ -512,6 +525,14 @@ def evaluar(clave):
         if not cod_git:
             return "manual", "No encontré repos de código"
         return ("cumple" if rv else "parcial"), (f"Con REVIEW.md: {', '.join(rv[:6])}" if rv else f"Ninguno de tus {len(cod_git)} repos de código tiene REVIEW.md")
+    if clave == "sk_receta":
+        m = [x["nombre"] for x in on if x["receta"]]
+        return ("cumple" if not m else "parcial"), ("Ninguna skill propia es una receta de pasos fijos" if not m else f"Revisá si son recetas (listas largas de pasos o reglas, sin objetivo ni criterio de listo): {', '.join(m[:8])}")
+    if clave == "rutinas":
+        rt = sorted(p.parent.name for p in (CL / "scheduled-tasks").glob("*/SKILL.md"))
+        return ("cumple" if rt else "parcial"), (f"{len(rt)} tareas programadas locales" if rt else "No tenés tareas programadas locales (las de la nube no se ven desde acá)")
+    if clave == "plan_defecto":
+        return ("parcial" if dm == "plan" else "cumple"), ("Arrancás siempre en plan mode" if dm == "plan" else f"Modo de inicio: {dm or 'auto (de fábrica)'}")
     if clave == "sandbox":
         if sys.platform == "win32":
             return "manual", "Windows nativo no tiene sandbox; existe en WSL2"

@@ -11,12 +11,15 @@ A `/doctor` with a dashboard. This Claude Code plugin audits your whole setup, s
 ## What it does
 
 - **Measures your entire Claude Code setup, read-only.** It covers skills, plugins, agents, hooks, connectors and permissions, plus every global and project `CLAUDE.md`. It also looks at how you used all of that in your last 50 sessions, counting only tool names and never reading what you said.
-- **Compares it with the official best practices.** There are 35 practices, more than half of them measured automatically, each linked to its official page. This includes the December 2026 guidance:
+- **Compares it with the official best practices.** There are 39 practices, more than half of them measured automatically, each linked to its official page. This includes the December 2026 guidance:
   - `deny` rules instead of "never" lines in `CLAUDE.md`;
   - a properly configured `autoMode`;
   - flagging broad `allow` rules;
   - `Stop` hooks as mandatory verification;
-  - `REVIEW.md`.
+  - `REVIEW.md`;
+  - skills written as fixed step-by-step recipes instead of goals with a clear "done";
+  - scheduled tasks for recurring work;
+  - plan mode as the default start mode.
 - **Really fixes things, from the dashboard.** Every failing check, unmet practice and component has a **Fix with Claude** button. Claude reads your files and the official docs and proposes the exact change. That might mean sending an unused skill to the trash, rewriting a weak description, trimming a `CLAUDE.md`, or adding or removing a permission. You see what goes out and what comes in. If you apply it, a backup is kept and you can undo it.
 - **Batch fix plan.** Claude proposes up to 8 fixes, ranked by impact for your profile. You tick the ones you want, and each one is applied with its own backup.
 - **History with undo.** "Arreglos hechos" (fixes done) lists every change, with an Undo button on each.
