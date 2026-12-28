@@ -317,7 +317,7 @@ with tempfile.TemporaryDirectory() as t:
     hace = lambda dias: time.strftime("%Y-%m-%d", time.localtime(time.time() - dias * 86400 - 3600))
     d = rutina.leer(datos); d.update({"revisado": hace(40), "intento": hace(1), "fallos": 1}); rutina._escribir(datos, d)
     ok(rutina.toca(datos, 15), "después de una falla reintenta al día siguiente")
-    d.update({"intento": hace(2), "fallos": 2}); rutina._escribir(datos, d)
+    d.update({"intento": hace(1.2), "fallos": 2}); rutina._escribir(datos, d)  # el intento se guarda por fecha: entre 1,2 y 2,2 días según la hora
     ok(not rutina.toca(datos, 15), "después de dos fallas espera 3 días")
     d.update({"intento": hace(8), "fallos": 9}); rutina._escribir(datos, d)
     ok(not rutina.toca(datos, 15), "con muchas fallas seguidas espera 15 días, no reintenta a diario")
