@@ -251,7 +251,7 @@ Nunca toca tu Claude Code real.
 
 GitHub Actions (`.github/workflows/pruebas.yml`) tiene tres trabajos en cada push:
 
-- **pruebas:** lo de arriba, en Windows y macOS con Python 3.9 y 3.13, y en Linux con 3.10 y 3.13 (Ubuntu 26.04 ya no ofrece 3.9).
+- **pruebas:** lo de arriba, en Windows con Python 3.9 y 3.13, en Linux con 3.10 y 3.13 (Ubuntu 26.04 ya no ofrece 3.9) y en macOS con 3.13 (las Mac de GitHub suelen no tener lugar y el job se cancelaba sin correr).
 - **instalacion:** en máquinas limpias de los tres sistemas, como alguien nuevo. Instala Claude Code por npm, verifica que tenga los flags que usa el Centro, agrega el marketplace (desde GitHub en `main`), instala el plugin, corre su hook de inicio (bienvenida, medición y después silencio) y abre el tablero con `abrir.cmd` o `abrir.sh` hasta que responde, con su token. No hay cuenta logueada, así que no prueba las llamadas reales a Claude: esas van simuladas en `pruebas`.
 - **version-minima:** instala Claude Code 2.1.162, la mínima que acepta el Centro (`VERSION_MINIMA` en `servidor.py`), verifica que tenga todos los flags y que instale el plugin. Es la mínima porque desde ahí `--tools` entrega Grep y Glob de verdad y, en Windows, las reglas `Read` de `NO_LEER` también ocultan esos archivos de las búsquedas. Con una versión anterior, el servidor no consulta a Claude y pide actualizar.
 

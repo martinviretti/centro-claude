@@ -16,6 +16,10 @@ jobs:
           # Ubuntu 26.04 no tiene Python 3.9 en setup-python: ahí se prueba la más vieja disponible
           - os: ubuntu-latest
             python: "3.9"
+          # Las Mac de GitHub suelen no tener lugar y el job se cancela sin correr: 3.9 se prueba en Windows
+          # y macOS con 3.13
+          - os: macos-latest
+            python: "3.9"
         include:
           - os: ubuntu-latest
             python: "3.10"

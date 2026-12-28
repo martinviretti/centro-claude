@@ -97,7 +97,7 @@ The tests build a fake home folder and check, end to end:
 - fixes: apply, undo, rollback on failure, and more than 30 forbidden cases;
 - retry and batch planning, with a simulated Claude.
 
-They never touch your real setup. GitHub Actions runs them on every push on Windows, Linux and macOS (Python 3.9 and 3.13; 3.10 and 3.13 on Linux). It also installs Claude Code from scratch on clean machines for all three systems and installs the Centro both ways: as a plugin (marketplace, install and startup hook) and without it (`abrir.cmd` / `abrir.sh`, until the dashboard responds). A separate job installs exactly the minimum supported Claude Code, 2.1.162, and checks it has every flag the Centro uses.
+They never touch your real setup. GitHub Actions runs them on every push on Windows (Python 3.9 and 3.13), Linux (3.10 and 3.13) and macOS (3.13). It also installs Claude Code from scratch on clean machines for all three systems and installs the Centro both ways: as a plugin (marketplace, install and startup hook) and without it (`abrir.cmd` / `abrir.sh`, until the dashboard responds). A separate job installs exactly the minimum supported Claude Code, 2.1.162, and checks it has every flag the Centro uses.
 
 ## Limitations
 
