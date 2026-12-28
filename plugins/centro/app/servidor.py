@@ -351,7 +351,7 @@ def revisar_practicas():
         except Exception as e:
             rutina.guardar(DATOS, [], [], "", error=str(e) or type(e).__name__)
             raise RuntimeError(f"La rutina de prácticas no pudo terminar: {e}")
-        rutina.guardar(DATOS, nuevas, obsoletas, docs_de)
+        rutina.guardar(DATOS, nuevas, obsoletas, docs_de, descartes=descartes)
         sumadas = len(nuevas) - len(antes.get("nuevas", []))
         retiradas = len(obsoletas) - len(antes.get("obsoletas", []))
     finally:
@@ -505,6 +505,8 @@ def comandos():
     if "--practicas" in args:
         r = via_api(previo, "/api/practicas/revisar", {}, timeout=900) if previo else revisar_practicas()
         print(f"Rutina de prácticas: {r['sumadas']} nuevas, {r['retiradas']} retiradas, {len(r['descartes'])} descartadas.")
+        for d in r["descartes"]:
+            print("  descartada:", d)
     if "--poner" in args:
         nombre, archivo = arg("--poner"), args[args.index("--poner") + 2]
         if nombre not in ("perfil", "analisis"):

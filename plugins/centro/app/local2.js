@@ -210,6 +210,7 @@ function panelRutina() {
   return `<section class="panel padded stack"><div class="between wrap"><h2>Rutina de prácticas</h2>${btn('refresh', 'Revisar ahora' + cargando('rutina'), 'revisarPracticas')}</div>
 ${estado}<p><small>Cada 15 días tu Claude Code, con tu cuenta y en solo lectura, compara la documentación oficial con esta lista: suma lo nuevo y retira lo que la documentación ya da por viejo. Cada cambio cita su página oficial con una frase literal; lo que se mide solo o es de seguridad nunca se retira automáticamente. Tarda unos minutos y usa algo de tu plan.</small></p>
 ${r.error ? `<div class="note small">El último intento no terminó: ${E(r.error)}. Se reintenta solo, cada vez más espaciado (1, 3, 7 y 15 días).</div>` : ''}
+${(r.descartes || []).length ? `<details><summary><small>Descartadas en la última revisión (${r.descartes.length})</small></summary><ul class="small">${r.descartes.map(x => `<li>${E(x)}</li>`).join('')}</ul></details>` : ''}
 ${ret.length ? `<details><summary><small>Retiradas porque la documentación cambió (${ret.length})</small></summary><ul class="small">${ret.map(x => `<li><b>${E(x.titulo)}</b>: ${E(x.motivo)} ${/^https:\/\//.test(x.url) ? ext(x.url) : ''} ${btn('refresh', 'Restaurar', 'restaurarPractica', x.id)}</li>`).join('')}</ul></details>` : ''}</section>`;
 }
 const guidesBase = guides;

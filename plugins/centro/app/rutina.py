@@ -65,7 +65,8 @@ def _completas(datos_dir):
                                 "ancla": n.get("ancla", ""), "chequeo": "manual", "para": n["para"], "de": "rutina", "desde": n.get("desde", "")})
     pb["rutina"] = {"revisado": p.get("revisado", ""), "nuevas": len(p.get("nuevas", [])),
                     "retiradas": [{"id": i, "titulo": o.get("titulo", i), "motivo": o.get("motivo", ""), "url": o.get("url", "")} for i, o in retiradas.items()],
-                    "error": p.get("error", "")}
+                    "error": p.get("error", ""),
+                    "descartes": [x for x in p.get("descartes") or [] if isinstance(x, str)][:20] if isinstance(p.get("descartes"), list) else []}
     return pb
 
 
@@ -253,13 +254,14 @@ def _escribir(datos_dir, d):
     tmp.replace(f)
 
 
-def guardar(datos_dir, nuevas, obsoletas, docs_de, error=""):
+def guardar(datos_dir, nuevas, obsoletas, docs_de, error="", descartes=()):
     previo = leer(datos_dir)
     if error:  # conserva lo que había; la espera crece con cada falla seguida
         d = {**previo, "error": error[:300], "intento": time.strftime("%Y-%m-%d"), "fallos": int(previo.get("fallos") or 0) + 1}
     else:
         d = {"revisado": time.strftime("%Y-%m-%d"), "docs_de": docs_de, "nuevas": nuevas, "obsoletas": obsoletas,
-             "restauradas": previo.get("restauradas", [])}
+             "restauradas": previo.get("restauradas", []),
+             "descartes": [_texto(x, 300) for x in descartes][:20]}  # para ver si la validación descarta de más
     _escribir(datos_dir, d)
     return d
 

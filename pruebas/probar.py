@@ -287,6 +287,7 @@ with tempfile.TemporaryDirectory() as t:
     r = srv.revisar_practicas()
     ok(r["sumadas"] == 1 and r["retiradas"] == 1 and len(r["descartes"]) == 8, f"suma 1, retira 1 y descarta 8 respuestas que no se pueden confiar ({r})")
     ok(any("la cita no aparece" in d for d in r["descartes"]), "descarta un link real con una idea que no está en esa página")
+    ok(len(rutina.completas(datos)["rutina"]["descartes"]) == 8, "guarda por qué descartó cada cosa, para revisarlo en el tablero")
     ok(any("perm-deny" in d and "seguridad" in d for d in r["descartes"]), "nunca retira sola una práctica de seguridad")
     pb = rutina.completas(datos)
     nueva = next((x for x in pb["practicas"] if x.get("de") == "rutina"), None)
