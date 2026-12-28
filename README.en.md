@@ -51,8 +51,13 @@ Some companies only allow approved marketplaces; in that case, `claude plugin ma
 1. Clone the repo or download the ZIP.
 2. **Windows:** double-click `abrir.cmd`. **macOS or Linux:** run `sh abrir.sh`.
 3. The first run measures for about a minute, then opens the browser. Your data is stored in `~/.centro-claude`.
+4. A **Centro Claude Code** shortcut is left on your desktop (on macOS, in Applications) for next time.
 
 You get the full dashboard, including fixes, the batch plan, history and the assistant. You don't get the `/centro:*` commands or the weekly startup notice; any task scheduler can run `servidor.py --medir` for that.
+
+### Desktop shortcut
+
+The first time the dashboard opens (with or without the plugin) it adds a **Centro Claude Code** shortcut: a `.lnk` on the Windows desktop, a `.desktop` file on the Linux desktop and app menu, and on macOS an app in `~/Applications` (shows up in Launchpad and Spotlight; the Mac desktop is privacy-protected and writing there would trigger a permission prompt you never asked for). It uses the Claude desktop app's icon if you have it installed, or its own otherwise. If you delete it, it won't come back. To recreate it: `python plugins/centro/app/servidor.py --datos ~/.centro-claude --acceso` (with the plugin, the data folder is `~/.claude/plugins/data/centro-centro-claude`). Set `CENTRO_ACCESO=0` to skip it.
 
 ## Commands
 
@@ -97,7 +102,7 @@ The tests build a fake home folder and check, end to end:
 - fixes: apply, undo, rollback on failure, and more than 30 forbidden cases;
 - retry and batch planning, with a simulated Claude.
 
-They never touch your real setup. GitHub Actions runs them on every push on Windows (Python 3.9 and 3.13), Linux (3.10 and 3.13) and macOS (3.13). It also installs Claude Code from scratch on clean machines for all three systems and installs the Centro both ways: as a plugin (marketplace, install and startup hook) and without it (`abrir.cmd` / `abrir.sh`, until the dashboard responds). A separate job installs exactly the minimum supported Claude Code, 2.1.162, and checks it has every flag the Centro uses.
+They never touch your real setup. GitHub Actions runs them on every push on Windows (Python 3.9 and 3.13), Linux (3.10 and 3.13) and macOS (3.13). It also installs Claude Code from scratch on clean machines for all three systems and installs the Centro both ways: as a plugin (marketplace, install and startup hook) and without it (`abrir.cmd` / `abrir.sh`, until the dashboard responds and leaves the desktop shortcut). A separate job installs exactly the minimum supported Claude Code, 2.1.162, and checks it has every flag the Centro uses.
 
 ## Limitations
 

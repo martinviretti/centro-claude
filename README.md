@@ -53,8 +53,13 @@ Hay empresas que solo dejan agregar marketplaces aprobados (en ese caso, `claude
 1. Bajá el repo (`git clone` o el ZIP de GitHub).
 2. **Windows:** doble clic en `abrir.cmd`. **macOS o Linux:** `sh abrir.sh`.
 3. La primera vez mide durante un minuto y después abre el navegador. Tus datos quedan en `~/.centro-claude`.
+4. Queda un acceso directo **Centro Claude Code** en el escritorio (en macOS, en Aplicaciones) para las próximas veces.
 
 Sin el plugin tenés el tablero completo: decisiones aplicables, buenas prácticas y el asistente, que también entrevista y recomienda. Lo que no tenés son los comandos `/centro:*` ni el aviso semanal. Para lo semanal, cualquier programador de tareas (o una tarea programada de Claude) puede correr `python plugins/centro/app/servidor.py --datos ~/.centro-claude --medir` y comparar el historial.
+
+### Acceso directo en el escritorio
+
+La primera vez que se abre el tablero (con el plugin o sin él) deja **Centro Claude Code** a mano: un `.lnk` en el escritorio de Windows, un `.desktop` en el escritorio y el menú de Linux, y en macOS una app en `~/Applications` (aparece en Launchpad y Spotlight; el escritorio de Mac está protegido y escribir ahí te pediría un permiso que no pediste). Usa el ícono de la app de escritorio de Claude si la tenés instalada; si no, uno propio. Si lo borrás, no vuelve a aparecer. Para recrearlo: `python plugins/centro/app/servidor.py --datos ~/.centro-claude --acceso` (con el plugin, la carpeta de datos es `~/.claude/plugins/data/centro-centro-claude`). `CENTRO_ACCESO=0` evita que se cree.
 
 ## Comandos
 
@@ -102,7 +107,7 @@ La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee:
 python pruebas/probar.py
 ```
 
-Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer, vuelta atrás si algo falla y más de 30 casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows (Python 3.9 y 3.13), Linux (3.10 y 3.13) y macOS (3.13). Además, en máquinas limpias de los tres sistemas, instala Claude Code desde cero e instala el Centro de las dos maneras: como plugin (marketplace, instalación y hook de inicio) y sin plugin (`abrir.cmd` / `abrir.sh`, hasta que el tablero responde). Otro trabajo instala justo la versión mínima de Claude Code, la 2.1.162, y verifica que tenga todos los flags que usa el Centro. Las capturas de este README salen de esa misma carpeta de ejemplo.
+Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer, vuelta atrás si algo falla y más de 30 casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows (Python 3.9 y 3.13), Linux (3.10 y 3.13) y macOS (3.13). Además, en máquinas limpias de los tres sistemas, instala Claude Code desde cero e instala el Centro de las dos maneras: como plugin (marketplace, instalación y hook de inicio) y sin plugin (`abrir.cmd` / `abrir.sh`, hasta que el tablero responde y deja el acceso directo en el escritorio). Otro trabajo instala justo la versión mínima de Claude Code, la 2.1.162, y verifica que tenga todos los flags que usa el Centro. Las capturas de este README salen de esa misma carpeta de ejemplo.
 
 ## Limitaciones
 

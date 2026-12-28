@@ -104,6 +104,25 @@ jobs:
           curl -sf -H "X-Token: $token" "http://127.0.0.1:$puerto/kit/practicas_base.json" | python -c 'import json,sys; print(len(json.load(sys.stdin)["practicas"]), "prácticas")'
           code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$puerto/api/base")"
           test "$code" = 403 || { echo "Sin token tendría que dar 403 y dio $code"; exit 1; }
+          echo "$puerto $token" > tablero.txt
+      - name: "Sin plugin: dejó el acceso directo (escritorio, o Aplicaciones en macOS)"
+        run: |
+          acc="$HOME/.centro-claude/acceso.json"
+          for i in $(seq 1 30); do [ -f "$acc" ] && break; sleep 2; done
+          cat "$acc"
+          python - "$acc" <<'EOF'
+          import json, os, sys
+          e = json.load(open(sys.argv[1]))
+          assert e.get("rutas") and not e.get("error"), e
+          for r in e["rutas"]:
+              assert os.path.exists(r), r
+              print("Acceso directo:", r)
+          EOF
+          if [ "$RUNNER_OS" = "macOS" ]; then plutil -lint "$HOME/Applications/Centro Claude Code.app/Contents/Info.plist"; sh -n "$HOME/Applications/Centro Claude Code.app/Contents/MacOS/centro"; fi
+          if [ "$RUNNER_OS" = "Linux" ] && command -v desktop-file-validate >/dev/null; then
+            desktop-file-validate "$HOME/.local/share/applications/centro-claude.desktop"
+          fi
+          read puerto token < tablero.txt
           curl -sf -X POST -H "X-Token: $token" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:$puerto/api/cerrar"
 
   # La versión mínima de Claude Code que dice el README (VERSION_MINIMA en servidor.py): que tenga los flags

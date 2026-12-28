@@ -3,7 +3,7 @@
     python pruebas/probar.py
 Sale con 0 si todo pasa.
 """
-import json, os, subprocess, sys, tempfile, time
+import json, os, struct, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as t:
     hogar, datos = t / "hogar", t / "datos"
     hogar_demo.armar(hogar)
     env = {**os.environ, "HOME": str(hogar), "USERPROFILE": str(hogar), "PYTHONIOENCODING": "utf-8", "CLAUDE_PLUGIN_DATA": str(datos),
-           "CENTRO_DIAS_PRACTICAS": "0"}  # la rutina llamaría al Claude Code real: se prueba aparte, simulada
+           "CENTRO_DIAS_PRACTICAS": "0", "CENTRO_ACCESO": "0"}  # sin acceso directo en tu escritorio real; la rutina llamaría al Claude Code real: se prueba aparte, simulada
 
     print("Medición")
     code, out, err = correr([str(APP / "servidor.py"), "--datos", str(datos), "--medir"], env)
@@ -349,6 +349,101 @@ with tempfile.TemporaryDirectory() as t:
     code, out, _ = correr([str(APP / "aviso.py")], env)  # CENTRO_DIAS_PRACTICAS=0
     est = json.loads((datos / "aviso.json").read_text("utf-8"))
     ok(code == 0 and "practicas" not in est, "una rutina vieja que no terminó no traba el aviso (ni con la rutina apagada)")
+
+    print("Acceso directo en el escritorio")
+    sys.path.insert(0, str(APP))
+    import acceso
+    esc = t / "escritorio"
+    esc.mkdir()
+    d_acc = t / "datos acceso '$x (1)"  # espacios, apóstrofo, $ y paréntesis
+    srv_falso = t / "srv dir" / "servidor.py"
+    srv_falso.parent.mkdir()
+    srv_falso.write_text("import sys, json, os\nopen(os.path.join(os.path.dirname(__file__), 'salida.json'), 'w').write(json.dumps(sys.argv))\n", "utf-8")
+    env_acc = {**env, "CENTRO_ESCRITORIO": str(esc)}
+    env_acc.pop("CENTRO_ACCESO")
+    crear = "import sys, json; sys.path.insert(0, sys.argv[1]); import acceso; print(json.dumps(acceso.crear(sys.argv[2], sys.argv[3], forzar=len(sys.argv) > 4)))"
+    code, out, err = correr(["-c", crear, str(APP), str(d_acc), str(srv_falso)], env_acc)
+    e = json.loads(out or "{}")
+    ok(code == 0 and e.get("rutas") and not e.get("error"), f"crea el acceso directo ({e.get('error') or err.strip()[-200:]})")
+    if os.name == "nt":
+        lnk = esc / "Centro Claude Code.lnk"
+        ok(lnk.exists(), "en Windows deja el .lnk en el escritorio")
+        ico_b = (d_acc / "centro.ico").read_bytes()
+        n = struct.unpack("<HHH", ico_b[:6])
+        ok(n[:2] == (0, 1) and n[2] >= 1 and b"\x89PNG" in ico_b, f"el .ico es válido ({n[2]} tamaños, ícono {e.get('icono')})")
+    elif sys.platform == "darwin":
+        app = esc / "Centro Claude Code.app"
+        ok((app / "Contents" / "Info.plist").exists() and os.access(app / "Contents" / "MacOS" / "centro", os.X_OK), "en macOS deja una .app ejecutable")
+        ok((app / "Contents" / "Resources" / "centro.icns").read_bytes()[:4] == b"icns", "con su ícono .icns")
+    else:
+        dk = esc / "centro-claude.desktop"
+        txt = dk.read_text("utf-8") if dk.exists() else ""
+        ok("Exec=" in txt and "\\\\$x" in txt and os.access(dk, os.X_OK), "en Linux deja un .desktop ejecutable, con la ruta bien escapada")
+    lanz = acceso.lanzador(d_acc)
+    code, _, err = correr([str(lanz)], env_acc)
+    argv = json.loads((srv_falso.parent / "salida.json").read_text("utf-8")) if (srv_falso.parent / "salida.json").exists() else []
+    ok(code == 0 and argv[1:] == ["--datos", str(d_acc.resolve())], f"el lanzador abre el servidor con su carpeta de datos ({err.strip()[-150:]})")
+    srv_falso.rename(srv_falso.with_name("movido.py"))
+    code, _, err = correr([str(lanz)], env_acc)
+    ok(code == 1 and "abrí Claude Code una vez" in err, "si el Centro se movió, el lanzador explica cómo arreglarlo")
+    for r in e.get("rutas", []):
+        p_ = Path(r)
+        if p_.is_dir():
+            import shutil; shutil.rmtree(p_)
+        else:
+            p_.unlink()
+    code, out, _ = correr(["-c", crear, str(APP), str(d_acc), str(srv_falso.with_name("movido.py"))], env_acc)
+    ok(code == 0 and not any(esc.iterdir()), "si la persona lo borró, no lo vuelve a crear")
+    ok("movido.py" in lanz.read_text("utf-8"), "pero el lanzador sigue la ruta nueva del Centro")
+    code, out, _ = correr(["-c", crear, str(APP), str(d_acc), str(srv_falso), "forzar"], env_acc)
+    ok(code == 0 and any(esc.iterdir()), "servidor.py --acceso (forzar) lo vuelve a crear")
+    code, out, _ = correr(["-c", crear, str(APP), str(t / "otra"), str(srv_falso)], env_acc)
+    ok(json.loads(out).get("ya_habia"), "si ya hay uno con ese nombre, no lo pisa")
+    # se cortó a mitad (el acceso quedó, acceso.json no): lo reconoce como propio y lo termina
+    (t / "cortado").mkdir()
+    (t / "cortado" / "acceso.json").write_text(json.dumps({"en_curso": json.loads(out)["ya_habia"]}), "utf-8")
+    code, out, _ = correr(["-c", crear, str(APP), str(t / "cortado"), str(srv_falso)], env_acc)
+    ok(json.loads(out).get("rutas"), "si se cortó a mitad de crearlo, la vez siguiente lo termina en vez de tomarlo por ajeno")
+    # el Python que abre el acceso ya no existe: el aviso lo rehace con el actual
+    est_c = acceso.leer(t / "cortado")
+    est_c["python"] = str(t / "python-viejo" / "python.exe")
+    (t / "cortado" / "acceso.json").write_text(json.dumps(est_c), "utf-8")
+    code, _, _ = correr(["-c", "import sys; sys.path.insert(0, sys.argv[1]); import acceso; acceso.refrescar(sys.argv[2], sys.argv[3])", str(APP), str(t / "cortado"), str(srv_falso)], env_acc)
+    ok(code == 0 and Path(acceso.leer(t / "cortado").get("python", "")).exists(), "si el Python del acceso desapareció, lo rehace con el actual")
+    code, out, _ = correr(["-c", crear, str(APP), str(t / "apagado"), str(srv_falso)], {**env_acc, "CENTRO_ACCESO": "0"})
+    ok(code == 0 and not (t / "apagado" / "acceso.json").exists(), "CENTRO_ACCESO=0 lo apaga")
+    # el tablero de verdad lo crea al abrirse por primera vez
+    esc2 = t / "escritorio2"
+    esc2.mkdir()
+    pr = subprocess.Popen([sys.executable, str(APP / "servidor.py"), "--datos", str(datos), "--no-abrir"],
+                          env={**env_acc, "CENTRO_ESCRITORIO": str(esc2)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(60):
+            est_acc = acceso.leer(datos)
+            if est_acc.get("hecho"):
+                break
+            time.sleep(1)
+        ok(est_acc.get("rutas") and any(esc2.iterdir()), f"el tablero crea el acceso directo la primera vez que abre ({est_acc.get('error')})")
+        info = {}
+        for _ in range(30):  # el servidor.json de este proceso (puede quedar uno viejo de otra prueba)
+            try:
+                info = json.loads((datos / "servidor.json").read_text("utf-8"))
+            except Exception:
+                info = {}
+            if info.get("pid") == pr.pid:
+                break
+            time.sleep(1)
+        ok(info.get("pid") == pr.pid, f"el tablero de la prueba quedó escuchando ({info})")
+        req = urllib.request.Request(f"http://127.0.0.1:{info['puerto']}/api/cerrar", b"{}", {"X-Token": info["token"], "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=10).read()
+        pr.wait(20)
+    finally:
+        if pr.poll() is None:
+            pr.kill()
+    acceso.escribir_lanzador(datos, t / "version-vieja" / "servidor.py")  # como si el plugin se hubiera actualizado
+    code, _, _ = correr([str(APP / "aviso.py")], {**env_acc, "CLAUDE_PLUGIN_DATA": str(datos)})
+    txt = acceso.lanzador(datos).read_text("utf-8")
+    ok(code == 0 and repr(str((APP / "servidor.py").resolve())) in txt and "version-vieja" not in txt, "el aviso del plugin deja el lanzador apuntando a la versión actual")
 
 print()
 print("Todo bien." if not fallas else f"{len(fallas)} fallas.")

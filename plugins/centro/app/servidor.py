@@ -1,6 +1,7 @@
 """Servidor local del Centro de comando de Claude Code.
 
 Uso:  python servidor.py --datos DIR [--puerto N] [--no-abrir]
+      python servidor.py --datos DIR --acceso   (vuelve a crear el acceso directo del escritorio)
 
 - Solo escucha en 127.0.0.1 y pide un token (va en la URL que abre) para cualquier dato o acción.
 - Guarda todo en DIR (la carpeta de datos del plugin): base.json, conexion.json, respaldos/.
@@ -13,7 +14,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import arreglos, rutina
+import acceso, arreglos, rutina
 
 APP = Path(__file__).resolve().parent
 args = sys.argv[1:]
@@ -482,6 +483,11 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             return self.responder(500, {"error": str(e)[:400]})
 
+class Servidor(ThreadingHTTPServer):
+    # En Windows, SO_REUSEADDR deja que dos procesos escuchen el mismo puerto: el segundo tablero "robaría" el del primero.
+    allow_reuse_address = os.name != "nt"
+
+
 def ya_corriendo():
     try:
         i = json.loads(INFO_F.read_text("utf-8"))
@@ -532,6 +538,10 @@ def comandos():
         print(f"Tus datos para leer: {VISTA} (documentación oficial en {VISTA / 'docs'}, empezá por indice.md)")
 
 def main():
+    if "--acceso" in args:
+        e = acceso.crear(DATOS, APP / "servidor.py", forzar=True)
+        print("Acceso directo creado: " + ", ".join(e["rutas"]) if e.get("rutas") else f"No pude crear el acceso directo: {e.get('error')}")
+        return
     if any(a in args for a in ("--medir", "--poner", "--vista", "--practicas")):
         return comandos()
     previo = ya_corriendo()
@@ -552,7 +562,7 @@ def main():
     srv = None
     for p in ([puerto] if puerto else range(8780, 8800)):
         try:
-            srv = ThreadingHTTPServer(("127.0.0.1", p), H)
+            srv = Servidor(("127.0.0.1", p), H)
             break
         except OSError:
             continue
@@ -571,6 +581,7 @@ def main():
             if time.time() - ultimo_uso > INACTIVO:
                 os._exit(0)
     threading.Thread(target=vigilar, daemon=True).start()
+    threading.Thread(target=acceso.crear, args=(DATOS, APP / "servidor.py"), daemon=True).start()  # la primera vez
     global SIRVIENDO
     SIRVIENDO = True
     if base.get(f"{USR}/resumen") and rutina.toca(DATOS, DIAS_PRACTICAS) and exe_claude():

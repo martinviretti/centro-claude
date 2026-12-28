@@ -43,6 +43,7 @@ flowchart LR
 | `arreglos.py` | Aplica los planes que propone Claude. | Sí, con límites (ver Seguridad) |
 | `aplicar.py` | Aplica las decisiones rápidas del inventario: apagar o prender skills y plugins, y arreglar encabezados. | Sí: `skillOverrides`, `enabledPlugins` y el encabezado de un `SKILL.md` |
 | `aviso.py` | Hook de inicio de sesión: si la última medición tiene más de 7 días, mide en segundo plano; cada 15 días lanza la rutina de prácticas. En la sesión siguiente avisa si empeoró o si la rutina encontró algo. | No |
+| `acceso.py` | El acceso directo del escritorio (Windows, macOS, Linux) y su lanzador fijo en la carpeta de datos. | No |
 | `rutina.py` | La rutina de prácticas de cada usuario: valida lo que propone su Claude Code y arma la lista completa (base del plugin más lo propio). | No |
 | `index.html` | El tablero: un archivo, sin dependencias ni build. | No |
 | `local.js`, `local2.js` | Conectan el tablero con el servidor local (ver Decisiones de diseño). | No |
@@ -175,6 +176,25 @@ flowchart TD
 - **Si falla** (sin internet, sin sesión iniciada, respuesta inválida), conserva lo que había, anota el error y reintenta cada vez más espaciado: 1, 3, 7 y después 15 días.
 - **Costo:** una consulta a `claude -p` cada 15 días. `CENTRO_DIAS_PRACTICAS=0` la apaga; el botón "Revisar ahora" la corre a pedido. El hook no la lanza en la misma sesión que la medición semanal; al terminar mide ella, y el aviso compara esa medición con la anterior.
 
+### Acceso directo en el escritorio
+
+La primera vez que el tablero abre, un hilo aparte llama a `acceso.crear()`:
+
+```mermaid
+flowchart LR
+  A[servidor.py abre] --> B{acceso.json dice que ya se hizo?}
+  B -- sí --> C[solo reescribe el lanzador]
+  B -- no --> D{ya hay uno con ese nombre?}
+  D -- sí --> E[no lo pisa, lo anota]
+  D -- no --> F[arma el ícono y crea .lnk / .app / .desktop]
+  F --> G[acceso.json: rutas, ícono, fecha]
+```
+
+- **Un lanzador fijo en el medio.** El acceso directo no apunta a `servidor.py` sino a `abrir.pyw` (Windows) o `abrir.py` en la carpeta de datos, que ejecuta el servidor de la ruta que tiene adentro. El plugin cambia de carpeta en cada versión (`cache/.../centro/0.4.1`), así que el lanzador se reescribe cada vez que corre el tablero y cada vez que corre el hook del plugin (`acceso.refrescar()`). Si la ruta ya no existe, el lanzador avisa cómo arreglarlo en vez de fallar en silencio.
+- **Por sistema.** Windows: `.lnk` creado con `WScript.Shell` desde PowerShell, con las rutas pasadas por variables de entorno (nunca dentro del comando); abre con `pyw -3` (sin consola y sigue andando aunque cambie la versión de Python) o, si no hay lanzador `py`, con `pythonw`. macOS: una `.app` mínima en `~/Applications`, no en el escritorio, porque el escritorio está protegido (TCC) y escribir ahí dispararía un pedido de permiso. Su script lanza Python en segundo plano y termina, porque macOS no relanza una app que sigue abierta; si el Python guardado ya no existe, prueba los `python3` habituales. Linux: `.desktop` en el escritorio (si hay) y en `~/.local/share/applications`, con las rutas escapadas en dos capas, como pide la especificación (primero la regla de strings, después la de comillas); en GNOME se marca como confiable.
+- **Ícono.** El de la app de escritorio de Claude si está instalada: en Windows se busca el paquete con `Get-AppxPackage` (la carpeta `WindowsApps` no deja listar) y se arma un `.ico` con sus PNG; en macOS se copia su `.icns`. No viaja ningún logo en el repo. Si no está, se dibuja uno propio en Python puro (medidor blanco sobre terracota).
+- **Respeta a la persona.** Si lo borra, no se vuelve a crear (`acceso.json`). Si ya hay uno con el mismo nombre (hecho a mano o de la otra forma de instalar), no lo pisa. `servidor.py --acceso` lo fuerza; `CENTRO_ACCESO=0` lo apaga. Un error se anota y se reintenta en las próximas aperturas; a la tercera falla deja de intentar. Antes de crear anota `en_curso`: si el tablero se cierra a mitad, la vez siguiente reconoce el acceso como propio y lo termina. Si el Python que lo abre desaparece, el hook lo rehace con el actual. Nunca frena el arranque del tablero.
+
 ## Decisiones de diseño
 
 - **Local y no en la nube.** Leer tu configuración y correr `claude -p` exige estar en tu PC. Una página web (por ejemplo, un artefacto de claude.ai) no puede hacer ninguna de las dos cosas.
@@ -188,6 +208,8 @@ flowchart TD
 - **Lo que puede escribir la página está acotado.** `/api/doc` solo acepta rutas de perfil, análisis, historial, decisiones y autoevaluaciones. El resumen y el inventario los escribe solo el servidor.
 
 ## Seguridad y privacidad
+
+> En Windows el servidor no usa `SO_REUSEADDR`: con esa opción, un segundo tablero podía escuchar en el mismo puerto que uno ya abierto y quedarse con sus pedidos.
 
 | Riesgo | Cómo se cubre |
 |---|---|
@@ -217,6 +239,7 @@ flowchart TD
 | `aviso.json`, `aviso.log` | Estado del chequeo semanal y de la rutina |
 | `practicas_propias.json` | Lo que sumó o retiró tu rutina de prácticas, con fecha y fuente |
 | `servidor.json` | Puerto, token y pid del tablero abierto |
+| `acceso.json`, `abrir.pyw` / `abrir.py`, `centro.ico` / `.icns` / `.png` | Estado del acceso directo del escritorio, su lanzador y su ícono |
 
 ## API local
 
@@ -245,14 +268,15 @@ Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
 - el aviso semanal completo;
 - `arreglos.py`: aplica los cuatro tipos de paso y deshace; rechaza sin escribir nada más de 30 casos prohibidos (hooks, reglas allow amplias, prender plugins, rutas relativas o internas, papeleras dobles, planes mal armados); prueba ids únicos, deshacer fuera de orden, la vuelta atrás si algo falla (en Windows, con un archivo abierto de verdad), la recuperación de un arreglo cortado, el respaldo vencido y que se respeten BOM y saltos de línea;
 - el reintento y el lote, con un Claude simulado;
-- la rutina de prácticas, con un Claude simulado que devuelve de todo: una práctica válida, fuentes inventadas, links reales con citas que no están en la página, áreas y ids que no son texto, HTML, un intento de retirar una práctica de seguridad y retiros sin cita. Prueba que solo entra lo válido, que el medidor usa la lista nueva, que una segunda vuelta no duplica, restaurar, el candado, la espera creciente después de fallas, que un archivo roto no rompe nada, que el aviso lo dice una sola vez y que una rutina trabada no frena la medición semanal.
+- la rutina de prácticas, con un Claude simulado que devuelve de todo: una práctica válida, fuentes inventadas, links reales con citas que no están en la página, áreas y ids que no son texto, HTML, un intento de retirar una práctica de seguridad y retiros sin cita. Prueba que solo entra lo válido, que el medidor usa la lista nueva, que una segunda vuelta no duplica, restaurar, el candado, la espera creciente después de fallas, que un archivo roto no rompe nada, que el aviso lo dice una sola vez y que una rutina trabada no frena la medición semanal;
+- el acceso directo, en un escritorio temporal y con una carpeta de datos con espacios, apóstrofo, `$` y paréntesis: que se cree con un ícono válido, que el lanzador abra el servidor con su carpeta, que explique qué hacer si el Centro se movió, que no se recree si la persona lo borró, que `--acceso` lo fuerce, que no pise uno ajeno, que `CENTRO_ACCESO=0` lo apague, que se recupere si se cortó a mitad, que se rehaga si su Python desapareció, que el tablero real lo cree al abrir y que el hook del plugin deje el lanzador en la versión actual.
 
 Nunca toca tu Claude Code real.
 
 GitHub Actions (`.github/workflows/pruebas.yml`) tiene tres trabajos en cada push:
 
 - **pruebas:** lo de arriba, en Windows con Python 3.9 y 3.13, en Linux con 3.10 y 3.13 (Ubuntu 26.04 ya no ofrece 3.9) y en macOS con 3.13 (las Mac de GitHub suelen no tener lugar y el job se cancelaba sin correr).
-- **instalacion:** en máquinas limpias de los tres sistemas, como alguien nuevo. Instala Claude Code por npm, verifica que tenga los flags que usa el Centro, agrega el marketplace (desde GitHub en `main`), instala el plugin, corre su hook de inicio (bienvenida, medición y después silencio) y abre el tablero con `abrir.cmd` o `abrir.sh` hasta que responde, con su token. No hay cuenta logueada, así que no prueba las llamadas reales a Claude: esas van simuladas en `pruebas`.
+- **instalacion:** en máquinas limpias de los tres sistemas, como alguien nuevo. Instala Claude Code por npm, verifica que tenga los flags que usa el Centro, agrega el marketplace (desde GitHub en `main`), instala el plugin, corre su hook de inicio (bienvenida, medición y después silencio) y abre el tablero con `abrir.cmd` o `abrir.sh` hasta que responde, con su token, y verifica que haya dejado el acceso directo (`plutil -lint` en macOS, `desktop-file-validate` en Linux si está). No hay cuenta logueada, así que no prueba las llamadas reales a Claude: esas van simuladas en `pruebas`.
 - **version-minima:** instala Claude Code 2.1.162, la mínima que acepta el Centro (`VERSION_MINIMA` en `servidor.py`), verifica que tenga todos los flags y que instale el plugin. Es la mínima porque desde ahí `--tools` entrega Grep y Glob de verdad y, en Windows, las reglas `Read` de `NO_LEER` también ocultan esos archivos de las búsquedas. Con una versión anterior, el servidor no consulta a Claude y pide actualizar.
 
 ## Cómo extender

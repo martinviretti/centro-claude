@@ -8,6 +8,7 @@ Corre al abrir Claude Code y tarda milisegundos:
   - Cada CENTRO_DIAS_PRACTICAS días (15 por defecto) lanza la rutina de prácticas en segundo plano: el
     Claude Code de la persona compara la documentación oficial con la lista de buenas prácticas. Si suma
     o retira alguna, lo avisa en la sesión siguiente.
+  - Si hay acceso directo en el escritorio, deja su lanzador apuntando a esta versión del plugin.
 Nunca falla hacia afuera: ante cualquier error sale con 0 y en silencio.
 """
 import json, os, subprocess, sys, time
@@ -15,7 +16,7 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
-import rutina
+import acceso, rutina
 DATOS = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".centro-claude")
 USR = "data/users/local"
 DIAS = float(os.environ.get("CENTRO_DIAS") or 7)
@@ -92,6 +93,7 @@ def main():
         DATOS.mkdir(parents=True, exist_ok=True)  # Claude Code la crea recién cuando algo la nombra: el hook no la nombra
     elif not DATOS.exists():
         return  # sin plugin y sin haber abierto nunca el tablero: no hay nada que avisar
+    acceso.refrescar(DATOS, APP / "servidor.py")  # el plugin se actualizó y cambió de carpeta: el acceso directo la sigue
     r = resumen()
     est = leer(ESTADO, {})
     if not r:
