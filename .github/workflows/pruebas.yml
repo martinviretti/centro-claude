@@ -21,8 +21,8 @@ jobs:
             python: "3.10"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Pruebas de punta a punta (carpeta de usuario ficticia)
@@ -46,11 +46,11 @@ jobs:
       PYTHONIOENCODING: utf-8
       CENTRO_DIAS_PRACTICAS: "0"  # la rutina de prácticas necesita una cuenta logueada
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Instalar Claude Code
@@ -101,3 +101,34 @@ jobs:
           code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$puerto/api/base")"
           test "$code" = 403 || { echo "Sin token tendría que dar 403 y dio $code"; exit 1; }
           curl -sf -X POST -H "X-Token: $token" -H "Content-Type: application/json" -d '{}' "http://127.0.0.1:$puerto/api/cerrar"
+
+  # La versión mínima de Claude Code que dice el README (VERSION_MINIMA en servidor.py): que tenga los flags
+  # que usa el Centro y que instale el plugin. Si cambia VERSION_MINIMA, cambiar también esta versión.
+  version-minima:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Instalar Claude Code 2.1.162
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.162
+          claude --version | grep -q "^2\.1\.162" || { echo "No quedó instalada la 2.1.162"; exit 1; }
+      - name: Tiene los flags que usa el Centro
+        run: |
+          ayuda="$(claude --help)"
+          for f in --tools --allowedTools --disallowedTools --permission-mode --add-dir --setting-sources \
+                   --strict-mcp-config --no-session-persistence --output-format; do
+            grep -q -- "$f" <<<"$ayuda" || { echo "Falta $f en la 2.1.162"; exit 1; }
+          done
+      - name: Valida e instala el plugin
+        run: |
+          grep -q 'VERSION_MINIMA = (2, 1, 162)' plugins/centro/app/servidor.py || { echo "VERSION_MINIMA no coincide con este job"; exit 1; }
+          claude plugin validate .
+          claude plugin marketplace add "$PWD"
+          claude plugin install centro@centro-claude

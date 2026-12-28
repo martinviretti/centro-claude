@@ -121,8 +121,17 @@ def _version(t):
     m = re.search(r"(\d+)\.(\d+)\.(\d+)", t or "")
     return tuple(int(x) for x in m.groups()) if m else ()
 
+# Desde 2.1.162, --tools entrega Grep y Glob de verdad y, en Windows, las reglas Read de NO_LEER también ocultan
+# esos archivos de Grep y Glob (changelog oficial). Con una versión anterior el modo solo lectura protege menos.
+VERSION_MINIMA = (2, 1, 162)
+
 def exe_claude():
     """El Claude Code más nuevo de la PC (PATH, winget, instalador nativo o el de la app de escritorio)."""
+    v = version_claude()
+    return v[1] if v else None
+
+def version_claude():
+    """(versión, ruta) del Claude Code más nuevo de la PC, o None."""
     cands = []
     for c in [shutil.which("claude"), Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WinGet/Links/claude.exe",
               Path.home() / ".local/bin/claude.exe", Path.home() / ".local/bin/claude"]:
@@ -134,7 +143,7 @@ def exe_claude():
     app = Path(os.environ.get("APPDATA", "")) / "Claude" / "claude-code"
     if app.is_dir():
         cands += [(_version(e.parent.parent.name), str(e)) for e in app.glob("*/*/claude.exe")]
-    return max(cands)[1] if cands else None
+    return max(cands) if cands else None
 
 def armar_vista():
     """Archivos que Claude lee para responder: tus datos tal como los ve el tablero."""
@@ -210,9 +219,13 @@ NO_LEER = ["Read(~/.claude/settings.json)", "Read(~/.claude/settings.local.json)
            "Read(**/*.pem)", "Read(**/*.key)", "Read(~/.ssh/**)", "Read(~/.aws/**)"]
 
 def preguntar_claude(prompt):
-    exe = exe_claude()
-    if not exe:
+    encontrado = version_claude()
+    if not encontrado:
         raise RuntimeError("No encontré Claude Code en esta PC.")
+    version, exe = encontrado
+    if version and version < VERSION_MINIMA:
+        raise RuntimeError("Tu Claude Code es la versión " + ".".join(map(str, version)) + " y el Centro necesita la "
+                           + ".".join(map(str, VERSION_MINIMA)) + " o más nueva para consultarlo en modo solo lectura seguro. Actualizalo con: claude update")
     armar_vista()
     asegurar_docs()
     cmd = [exe, "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",

@@ -236,6 +236,11 @@ with tempfile.TemporaryDirectory() as t:
     import importlib.util
     spec = importlib.util.spec_from_file_location("servidor_prueba", APP / "servidor.py")
     srv = importlib.util.module_from_spec(spec); spec.loader.exec_module(srv)
+    srv.version_claude = lambda: ((2, 1, 100), "claude")
+    try:
+        srv.preguntar_claude("hola"); ok(False, "con un Claude Code viejo no lo consulta")
+    except RuntimeError as e:
+        ok("2.1.100" in str(e) and "claude update" in str(e), "con un Claude Code más viejo que la versión mínima no lo consulta y dice cómo actualizar")
     bueno = {"resumen": "Agrego una regla", "pasos": [{"tipo": "ajuste", "op": "agregar", "clave": "permissions.deny", "valor": "Bash(git clean *)"}]}
     malo = {"resumen": "Edito algo", "pasos": [{"tipo": "editar", "archivo": str(cl / "CLAUDE.md"), "antes": "texto que no existe", "despues": "x"}]}
     pedidos = []

@@ -30,9 +30,11 @@ Un `/doctor` con tablero: un plugin de Claude Code que audita tu configuración 
 
 ![Historial de arreglos con deshacer](docs/historial.jpg)
 
+![Rutina de prácticas: lo que sumó y retiró tu propio Claude Code](docs/rutina.jpg)
+
 ## Instalar
 
-Requisitos: Claude Code y Python 3.9 o más nuevo. Solo usa la biblioteca estándar: no hay nada que instalar con pip.
+Requisitos: Claude Code 2.1.162 o más nuevo (`claude --version`; se actualiza con `claude update`) y Python 3.9 o más nuevo. Con una versión anterior de Claude Code el tablero mide igual, pero no consulta a Claude: desde esa versión, en Windows, las reglas que le impiden leer secretos también se aplican a sus búsquedas. Solo usa la biblioteca estándar: no hay nada que instalar con pip.
 
 ```powershell
 claude plugin marketplace add martinviretti/centro-claude
@@ -100,7 +102,7 @@ La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee:
 python pruebas/probar.py
 ```
 
-Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer, vuelta atrás si algo falla y más de 30 casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS (Python 3.9 y 3.13; en Linux, 3.10 y 3.13). Además, en máquinas limpias de los tres sistemas, instala Claude Code desde cero e instala el Centro de las dos maneras: como plugin (marketplace, instalación y hook de inicio) y sin plugin (`abrir.cmd` / `abrir.sh`, hasta que el tablero responde). Las capturas de este README salen de esa misma carpeta de ejemplo.
+Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer, vuelta atrás si algo falla y más de 30 casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS (Python 3.9 y 3.13; en Linux, 3.10 y 3.13). Además, en máquinas limpias de los tres sistemas, instala Claude Code desde cero e instala el Centro de las dos maneras: como plugin (marketplace, instalación y hook de inicio) y sin plugin (`abrir.cmd` / `abrir.sh`, hasta que el tablero responde). Otro trabajo instala justo la versión mínima de Claude Code, la 2.1.162, y verifica que tenga todos los flags que usa el Centro. Las capturas de este README salen de esa misma carpeta de ejemplo.
 
 ## Limitaciones
 
