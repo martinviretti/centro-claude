@@ -155,9 +155,15 @@ def armar_vista():
 
 LLMS_FULL = "https://code.claude.com/docs/llms-full.txt"
 
+candado_docs = threading.RLock()  # la rutina y las consultas a Claude no renuevan la doc a la vez
+
 def asegurar_docs(dias=7):
     """Documentación oficial completa, una página por archivo, en vista/docs/. Se renueva cada 7 días.
     Va por archivo y no por MCP porque hay empresas que bloquean los servidores MCP por política."""
+    with candado_docs:
+        return _asegurar_docs(dias)
+
+def _asegurar_docs(dias):
     carpeta = VISTA / "docs"
     indice = carpeta / "indice.md"
     if indice.exists() and time.time() - indice.stat().st_mtime < dias * 86400:
@@ -182,7 +188,7 @@ def asegurar_docs(dias=7):
             actual["lineas"].append(l)
     if len(paginas) < 20:
         raise RuntimeError("La documentación oficial vino con un formato inesperado.")
-    tmp = VISTA / "docs.tmp"
+    tmp = VISTA / f"docs.{os.getpid()}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     filas = []
@@ -305,35 +311,43 @@ def proponer_lote(maximo=8, intentos=2):
         error = "; ".join(malos) or "no propusiste arreglos"
     raise RuntimeError("Claude no pudo armar arreglos aplicables: " + error[:300])
 
-candado_rutina = threading.Lock()
+SIRVIENDO = False  # True en el proceso del tablero; en la línea de comandos se mide a través del tablero si está abierto
+
+def medir():
+    previo = None if SIRVIENDO else ya_corriendo()
+    return via_api(previo, "/api/recolectar", {})["salida"] if previo else recolectar()
 
 def revisar_practicas():
-    """La rutina de prácticas de esta persona: su Claude Code compara la doc oficial con la lista y se valida acá."""
-    if not candado_rutina.acquire(blocking=False):
+    """La rutina de prácticas de esta persona: su Claude Code compara la doc oficial con la lista y se valida acá.
+    Un candado en archivo evita que la corran a la vez el hook, el tablero y la línea de comandos."""
+    if not rutina.tomar(DATOS):
         raise RuntimeError("La rutina de prácticas ya está corriendo.")
     try:
-        asegurar_docs(dias=1)  # la documentación de hoy
-        armar_vista()
-        (VISTA / "practicas_actuales.json").write_text(json.dumps(rutina.actuales(DATOS), ensure_ascii=False, indent=1), "utf-8")
-        indice = VISTA / "docs" / "indice.md"
-        docs_de = time.strftime("%Y-%m-%d", time.localtime(indice.stat().st_mtime))
-        try:
-            respuesta = _json_de(preguntar_claude(rutina.prompt()), "rutina")
-            nuevas, obsoletas, descartes = rutina.validar(respuesta, rutina.urls_del_indice(indice), DATOS)
-        except Exception as e:
-            rutina.guardar(DATOS, [], [], docs_de, error=str(e) or type(e).__name__)
-            raise RuntimeError(f"La rutina de prácticas no pudo terminar: {e}")
+        rutina.marcar_intento(DATOS)  # si se corta (se cierra el tablero), no se vuelve a pagar al reabrir
         antes = rutina.leer(DATOS)
+        try:
+            with candado_docs:
+                asegurar_docs(dias=1)  # la documentación de hoy
+                armar_vista()
+                (VISTA / "practicas_actuales.json").write_text(json.dumps(rutina.actuales(DATOS), ensure_ascii=False, indent=1), "utf-8")
+                indice = VISTA / "docs" / "indice.md"
+                docs_de = time.strftime("%Y-%m-%d", time.localtime(indice.stat().st_mtime))
+            respuesta = _json_de(preguntar_claude(rutina.prompt()), "rutina")
+            with candado_docs:
+                nuevas, obsoletas, descartes = rutina.validar(respuesta, rutina.urls_del_indice(indice), indice.parent, DATOS)
+        except Exception as e:
+            rutina.guardar(DATOS, [], [], "", error=str(e) or type(e).__name__)
+            raise RuntimeError(f"La rutina de prácticas no pudo terminar: {e}")
         rutina.guardar(DATOS, nuevas, obsoletas, docs_de)
         sumadas = len(nuevas) - len(antes.get("nuevas", []))
         retiradas = len(obsoletas) - len(antes.get("obsoletas", []))
-        try:
-            recolectar()
-        except Exception:
-            pass
-        return {"sumadas": sumadas, "retiradas": retiradas, "descartes": descartes}
     finally:
-        candado_rutina.release()
+        rutina.soltar(DATOS)
+    try:
+        medir()
+    except Exception:
+        pass
+    return {"sumadas": sumadas, "retiradas": retiradas, "descartes": descartes}
 
 def docs_mcp(tool, entrada):
     if tool not in ("search_claude_code_docs", "query_docs_filesystem_claude_code_docs"):
@@ -434,6 +448,13 @@ class H(BaseHTTPRequestHandler):
                 return self.responder(200, {"ok": True, "historial": arreglos.historial(DATOS)})
             if ruta == "/api/practicas/revisar":
                 return self.responder(200, {"ok": True, **revisar_practicas()})
+            if ruta == "/api/practicas/restaurar":
+                try:
+                    rutina.restaurar(DATOS, str(q.get("id", "")))
+                except ValueError as e:
+                    return self.responder(400, {"error": str(e)})
+                recolectar()
+                return self.responder(200, {"ok": True})
             if ruta == "/api/docs":
                 return self.responder(200, {"ok": True, "resultado": docs_mcp(str(q.get("tool")), q.get("input") or {})})
             if ruta == "/api/cerrar":
@@ -535,6 +556,8 @@ def main():
             if time.time() - ultimo_uso > INACTIVO:
                 os._exit(0)
     threading.Thread(target=vigilar, daemon=True).start()
+    global SIRVIENDO
+    SIRVIENDO = True
     if base.get(f"{USR}/resumen") and rutina.toca(DATOS, DIAS_PRACTICAS) and exe_claude():
         def rutina_de_fondo():
             try:

@@ -27,6 +27,7 @@ A `/doctor` with a dashboard. This Claude Code plugin audits your whole setup, s
 - **Profile-aware.** A short interview, run with `/centro:entrevista` or from the dashboard assistant, ranks recommendations by your work. For example, client data makes permissions and privacy weigh more.
 - **Runs on your own account.** The assistant and the fixes use `claude -p` on your machine. There's no API key and no external server.
 - **Checks back on its own.** Once a week it re-measures in the background and tells you on startup if your score dropped or something turned red. Otherwise it stays quiet.
+- **Keeps itself up to date, on your account.** Every 15 days your own Claude Code downloads the official docs and compares them with the practice list. It adds what's newly recommended and retires what the docs now call outdated, always citing the official page. It doesn't depend on the author or this repo. It uses a little of your plan (one query every 15 days). Set `CENTRO_DIAS_PRACTICAS=0` to turn it off; there's also a "Revisar ahora" (check now) button.
 
 ![Fix with Claude: the exact change before applying it](docs/arreglar.jpg)
 
@@ -94,7 +95,7 @@ The tests build a fake home folder and check, end to end:
 - fixes: apply, undo, rollback on failure, and more than 30 forbidden cases;
 - retry and batch planning, with a simulated Claude.
 
-They never touch your real setup. GitHub Actions runs them on every push on Windows, Linux and macOS (Python 3.9 and 3.13; 3.10 and 3.13 on Linux).
+They never touch your real setup. GitHub Actions runs them on every push on Windows, Linux and macOS (Python 3.9 and 3.13; 3.10 and 3.13 on Linux). It also installs Claude Code from scratch on clean machines for all three systems and installs the Centro both ways: as a plugin (marketplace, install and startup hook) and without it (`abrir.cmd` / `abrir.sh`, until the dashboard responds).
 
 ## Limitations
 

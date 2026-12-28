@@ -42,7 +42,8 @@ flowchart LR
 | `servidor.py` | Sirve el tablero y la API local, guarda los datos y llama a `claude -p` y a la documentación. | No; delega en `arreglos.py` y `aplicar.py` |
 | `arreglos.py` | Aplica los planes que propone Claude. | Sí, con límites (ver Seguridad) |
 | `aplicar.py` | Aplica las decisiones rápidas del inventario: apagar o prender skills y plugins, y arreglar encabezados. | Sí: `skillOverrides`, `enabledPlugins` y el encabezado de un `SKILL.md` |
-| `aviso.py` | Hook de inicio de sesión: si la última medición tiene más de 7 días, mide en segundo plano. En la sesión siguiente avisa si empeoró. | No |
+| `aviso.py` | Hook de inicio de sesión: si la última medición tiene más de 7 días, mide en segundo plano; cada 15 días lanza la rutina de prácticas. En la sesión siguiente avisa si empeoró o si la rutina encontró algo. | No |
+| `rutina.py` | La rutina de prácticas de cada usuario: valida lo que propone su Claude Code y arma la lista completa (base del plugin más lo propio). | No |
 | `index.html` | El tablero: un archivo, sin dependencias ni build. | No |
 | `local.js`, `local2.js` | Conectan el tablero con el servidor local (ver Decisiones de diseño). | No |
 
@@ -147,6 +148,33 @@ flowchart TD
 
 Sin el plugin, como en las empresas que solo permiten marketplaces aprobados, el mismo chequeo se puede programar con una tarea que corra `servidor.py --medir` y compare el historial.
 
+### Rutina de prácticas (cada usuario la suya)
+
+Las buenas prácticas no pueden depender de que el autor actualice el repo. Por eso cada instalación tiene su propia rutina:
+
+```mermaid
+flowchart TD
+  A["Cada 15 días: hook de inicio,<br/>o el tablero al abrirse"] --> B["baja la documentación oficial<br/>(llms-full.txt) de hoy"]
+  B --> C["claude -p con tu cuenta, solo lectura:<br/>doc + practicas_actuales.json"]
+  C --> D["JSON: nuevas y obsoletas"]
+  D --> E{"rutina.validar()"}
+  E -- "fuente fuera del índice oficial, cita que no está<br/>en esa página, área desconocida, repetida" --> X["descartada"]
+  E -- ok --> F["practicas_propias.json<br/>en tu carpeta de datos"]
+  F --> G["medidor y tablero usan<br/>base del plugin + lo propio"]
+  G --> H["la sesión siguiente avisa<br/>qué sumó o retiró"]
+```
+
+- **Lo que propone Claude es entrada no confiable.** Solo entra una práctica si:
+  - su fuente es una página que figura en el índice de la documentación oficial bajada ese día (no puede inventar links);
+  - trae una **cita que aparece literal en esa página** (no puede pegar un link real a una idea inventada);
+  - tiene un área conocida, textos cortos sin HTML, y no pasa de 6 por vuelta y 30 en total.
+
+  Las nuevas quedan siempre como "manuales": la rutina no puede agregar código de medición.
+- **Retirar pide más.** Una práctica de la lista base se retira solo con motivo, página oficial y cita literal, y como mucho 5 en total. Las que se miden solas o son de permisos y seguridad nunca se retiran automáticamente. Las retiradas se muestran con su motivo en Buenas prácticas, con un botón **Restaurar**; una práctica restaurada no se vuelve a retirar.
+- **Una sola a la vez.** Un candado en archivo (`rutina.lock`, vence a la hora) evita que la corran juntos el hook, el tablero y la línea de comandos. El intento se anota antes de llamar a Claude, así que si se cierra el tablero a mitad no se vuelve a pagar al reabrir. Si la corre la línea de comandos con el tablero abierto, la medición final pasa por el tablero para no pisar sus datos.
+- **Si falla** (sin internet, sin sesión iniciada, respuesta inválida), conserva lo que había, anota el error y reintenta cada vez más espaciado: 1, 3, 7 y después 15 días.
+- **Costo:** una consulta a `claude -p` cada 15 días. `CENTRO_DIAS_PRACTICAS=0` la apaga; el botón "Revisar ahora" la corre a pedido. El hook no la lanza en la misma sesión que la medición semanal; al terminar mide ella, y el aviso compara esa medición con la anterior.
+
 ## Decisiones de diseño
 
 - **Local y no en la nube.** Leer tu configuración y correr `claude -p` exige estar en tu PC. Una página web (por ejemplo, un artefacto de claude.ai) no puede hacer ninguna de las dos cosas.
@@ -186,7 +214,8 @@ Sin el plugin, como en las empresas que solo permiten marketplaces aprobados, el
 | `respaldos/` | Copias de `settings.json` (decisiones) y de cada arreglo (`arreglos/<id>/` con `manifiesto.json`) |
 | `papelera/` | Lo que sacaste, por id de arreglo |
 | `arreglos.json` | Historial de arreglos |
-| `aviso.json`, `aviso.log` | Estado del chequeo semanal |
+| `aviso.json`, `aviso.log` | Estado del chequeo semanal y de la rutina |
+| `practicas_propias.json` | Lo que sumó o retiró tu rutina de prácticas, con fecha y fuente |
 | `servidor.json` | Puerto, token y pid del tablero abierto |
 
 ## API local
@@ -205,6 +234,7 @@ Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
 | `/api/arreglar/aplicar` | Aplica un plan (`medir: false` para lotes) |
 | `/api/arreglar/deshacer` | Deshace un arreglo por id |
 | `/api/arreglar/historial` | Lista de arreglos |
+| `/api/practicas/revisar` | Corre la rutina de prácticas ahora |
 | `/api/cerrar` | Apaga el tablero |
 
 ## Pruebas y CI
@@ -214,13 +244,17 @@ Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
 - la medición y sus chequeos;
 - el aviso semanal completo;
 - `arreglos.py`: aplica los cuatro tipos de paso y deshace; rechaza sin escribir nada más de 30 casos prohibidos (hooks, reglas allow amplias, prender plugins, rutas relativas o internas, papeleras dobles, planes mal armados); prueba ids únicos, deshacer fuera de orden, la vuelta atrás si algo falla (en Windows, con un archivo abierto de verdad), la recuperación de un arreglo cortado, el respaldo vencido y que se respeten BOM y saltos de línea;
-- el reintento y el lote, con un Claude simulado.
+- el reintento y el lote, con un Claude simulado;
+- la rutina de prácticas, con un Claude simulado que devuelve de todo: una práctica válida, fuentes inventadas, links reales con citas que no están en la página, áreas y ids que no son texto, HTML, un intento de retirar una práctica de seguridad y retiros sin cita. Prueba que solo entra lo válido, que el medidor usa la lista nueva, que una segunda vuelta no duplica, restaurar, el candado, la espera creciente después de fallas, que un archivo roto no rompe nada, que el aviso lo dice una sola vez y que una rutina trabada no frena la medición semanal.
 
 Nunca toca tu Claude Code real.
 
-GitHub Actions (`.github/workflows/pruebas.yml`) corre las pruebas en cada push, en Windows y macOS con Python 3.9 y 3.13, y en Linux con 3.10 y 3.13 (Ubuntu 26.04 ya no ofrece 3.9).
+GitHub Actions (`.github/workflows/pruebas.yml`) tiene dos trabajos en cada push:
+
+- **pruebas:** lo de arriba, en Windows y macOS con Python 3.9 y 3.13, y en Linux con 3.10 y 3.13 (Ubuntu 26.04 ya no ofrece 3.9).
+- **instalacion:** en máquinas limpias de los tres sistemas, como alguien nuevo. Instala Claude Code por npm, verifica que tenga los flags que usa el Centro, agrega el marketplace (desde GitHub en `main`), instala el plugin, corre su hook de inicio (bienvenida, medición y después silencio) y abre el tablero con `abrir.cmd` o `abrir.sh` hasta que responde, con su token. No hay cuenta logueada, así que no prueba las llamadas reales a Claude: esas van simuladas en `pruebas`.
 
 ## Cómo extender
 
-- **Una buena práctica nueva:** sumala a `practicas_base.json` con su fuente oficial. Si se puede medir, agregá su `chequeo` en `evaluar()` de `recolectar.py` y una prueba en `probar.py`. La rutina quincenal del autor hace esto mismo cuando Anthropic publica algo nuevo.
+- **Una buena práctica nueva:** sumala a `practicas_base.json` con su fuente oficial. Si se puede medir, agregá su `chequeo` en `evaluar()` de `recolectar.py` y una prueba en `probar.py`. Si no se puede medir, no hace falta: la rutina de cada usuario la va a sumar como manual cuando aparezca en la documentación.
 - **Un tipo de paso nuevo:** implementalo en `arreglos.preparar()`, que valida y calcula sin escribir, y en `aplicar()` y `deshacer()`. Después sumalo a `REGLAS_ARREGLO` en `servidor.py` y a `pasoHtml()` en `local2.js`.

@@ -20,6 +20,7 @@ Un `/doctor` con tablero: un plugin de Claude Code que audita tu configuración 
 - **Recomienda según tu perfil:** `/centro:entrevista` te hace unas preguntas sobre tu trabajo, y las recomendaciones se ordenan según eso. Por ejemplo, si manejás datos de clientes, pesan más los permisos y la privacidad.
 - **Usa tu cuenta:** el asistente del tablero y las recomendaciones corren con `claude -p` en tu PC. No hay API key ni servidor externo.
 - **Te avisa solo:** una vez por semana mide de nuevo en segundo plano. Si el puntaje bajó o apareció algo en rojo, te lo dice al abrir Claude Code. Si no cambió nada, no dice nada.
+- **Se mantiene al día solo, con tu cuenta:** cada 15 días tu propio Claude Code baja la documentación oficial y la compara con la lista de prácticas. Suma lo que se recomienda de nuevo y retira lo que la documentación ya da por viejo, siempre citando la página oficial. No depende del autor ni de este repo. Usa algo de tu plan (una consulta cada 15 días); con `CENTRO_DIAS_PRACTICAS=0` se apaga y hay un botón "Revisar ahora" en Buenas prácticas.
 
 ![Buenas prácticas comparadas con tu configuración](docs/buenas-practicas.jpg)
 
@@ -99,7 +100,7 @@ La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee:
 python pruebas/probar.py
 ```
 
-Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer, vuelta atrás si algo falla y más de 30 casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS (Python 3.9 y 3.13; en Linux, 3.10 y 3.13). Las capturas de este README salen de esa misma carpeta de ejemplo.
+Arma una carpeta de usuario ficticia (`pruebas/hogar_demo.py`) y prueba sobre ella la medición, el aviso semanal, los arreglos (aplicar, deshacer, vuelta atrás si algo falla y más de 30 casos prohibidos) y el reintento y el lote, con un Claude simulado. Nunca toca tu Claude Code real. GitHub Actions corre las mismas pruebas en cada push, en Windows, Linux y macOS (Python 3.9 y 3.13; en Linux, 3.10 y 3.13). Además, en máquinas limpias de los tres sistemas, instala Claude Code desde cero e instala el Centro de las dos maneras: como plugin (marketplace, instalación y hook de inicio) y sin plugin (`abrir.cmd` / `abrir.sh`, hasta que el tablero responde). Las capturas de este README salen de esa misma carpeta de ejemplo.
 
 ## Limitaciones
 

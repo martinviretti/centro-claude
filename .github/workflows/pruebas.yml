@@ -6,6 +6,7 @@ on:
 
 jobs:
   pruebas:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +33,7 @@ jobs:
   # Instala el Centro como lo haría alguien nuevo, en máquinas limpias, de las dos maneras:
   # como plugin de Claude Code y sin plugin (abrir.cmd / abrir.sh). Sin cuenta logueada: no llama a Claude.
   instalacion:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +62,7 @@ jobs:
           ayuda="$(claude --help)"
           for f in --tools --allowedTools --disallowedTools --permission-mode --add-dir --setting-sources \
                    --strict-mcp-config --no-session-persistence --output-format; do
-            echo "$ayuda" | grep -q -- "$f" || { echo "Falta $f en esta versión de Claude Code"; exit 1; }
+            grep -q -- "$f" <<<"$ayuda" || { echo "Falta $f en esta versión de Claude Code"; exit 1; }
           done
       - name: "Plugin: validar, agregar el marketplace e instalar"
         run: |
@@ -73,7 +75,7 @@ jobs:
           claude plugin list
       - name: "Plugin: el hook de inicio da la bienvenida, mide y después hace silencio"
         run: |
-          raiz="$(dirname "$(dirname "$(find "$HOME/.claude/plugins" -path '*centro*' -name aviso.py | grep -v '/data/' | head -1)")")"
+          raiz="$(dirname "$(dirname "$(find "$HOME/.claude/plugins/cache" -path '*centro*' -name aviso.py 2>/dev/null | head -1)")")"
           if [ ! -f "$raiz/hooks/hooks.json" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then raiz="$PWD/plugins/centro"; fi  # marketplace local: se carga en el lugar
           test -f "$raiz/hooks/hooks.json" || { echo "No encontré el plugin instalado"; find "$HOME/.claude/plugins" -maxdepth 4; exit 1; }
           echo "Plugin instalado en: $raiz"
