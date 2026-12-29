@@ -108,7 +108,7 @@ jobs:
       - name: "Sin plugin: dejó el acceso directo (escritorio, o Aplicaciones en macOS)"
         run: |
           acc="$HOME/.centro-claude/acceso.json"
-          for i in $(seq 1 30); do [ -f "$acc" ] && break; sleep 2; done
+          for i in $(seq 1 45); do grep -q "\"hecho\"" "$acc" 2>/dev/null && break; sleep 2; done  # mientras crea, dice en_curso
           cat "$acc"
           python - "$acc" <<'EOF'
           import json, os, sys
