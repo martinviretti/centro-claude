@@ -236,6 +236,7 @@ with tempfile.TemporaryDirectory() as t:
     import importlib.util
     spec = importlib.util.spec_from_file_location("servidor_prueba", APP / "servidor.py")
     srv = importlib.util.module_from_spec(spec); spec.loader.exec_module(srv)
+    preguntar_real = srv.preguntar_claude
     srv.version_claude = lambda: ((2, 1, 100), "claude")
     try:
         srv.preguntar_claude("hola"); ok(False, "con un Claude Code viejo no lo consulta")
@@ -259,6 +260,99 @@ with tempfile.TemporaryDirectory() as t:
     except RuntimeError:
         ok(True, "con dos respuestas inválidas avisa el error")
     ok("Bash(git clean *)" not in (cl / "settings.json").read_text("utf-8"), "proponer nunca escribe")
+
+    print("Progreso mientras Claude trabaja (Claude falso con salida en streaming)")
+    import threading
+    falso = t / "claude_falso.py"
+    falso.write_text(r'''import json, os, sys, time
+sys.stdin.read()
+modo = os.environ.get("FALSO_MODO", "ok")
+def ev(**e):
+    print(json.dumps(e), flush=True)
+if modo == "error":
+    print("Not logged in. Run /login", file=sys.stderr); sys.exit(1)
+ev(type="system", subtype="init")
+ev(type="assistant", message={"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": os.path.join(os.getcwd(), "resumen.json")}}]})
+ev(type="assistant", message={"content": [{"type": "tool_use", "name": "Grep", "input": {"pattern": "skillOverrides", "path": os.path.join(os.getcwd(), "docs")}}]})
+if modo == "lento":
+    time.sleep(60)
+ev(type="assistant", message={"content": [{"type": "text", "text": "listo"}]})
+ev(type="result", subtype="success", is_error=(modo == "is_error"), result="no hay sesión" if modo == "is_error" else "<plan>{}</plan>")
+''', "utf-8")
+    if os.name == "nt":
+        exe_falso = t / "claude_falso.cmd"
+        exe_falso.write_text(f'@"{sys.executable}" "{falso}" %*\r\n', "utf-8")
+    else:
+        exe_falso = t / "claude_falso.sh"
+        exe_falso.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{falso}" "$@"\n', "utf-8")
+        exe_falso.chmod(0o755)
+    srv.version_claude = lambda: ((2, 1, 400), str(exe_falso))
+    srv.asegurar_docs = lambda *a, **k: None  # sin bajar la documentación real
+    srv.preguntar_claude = preguntar_real
+
+    def en_hilo(ident, funcion, modo="ok"):
+        out = {}
+        def correr_():
+            os.environ["FALSO_MODO"] = modo
+            srv.empezar_tarea(ident)
+            try:
+                out["r"] = funcion()
+            except Exception as e:
+                out["e"] = e
+            finally:
+                srv.terminar_tarea()
+        h = threading.Thread(target=correr_)
+        h.start()
+        return h, out
+
+    h, out = en_hilo("tarea-ok-1", lambda: srv.preguntar_claude("hola"))
+    h.join(60)
+    pr = srv.progreso("tarea-ok-1")
+    ok(out.get("r") == "<plan>{}</plan>", f"lee la respuesta final del streaming ({out.get('e')})")
+    ok(pr and pr["terminada"] and "Leyendo tus datos (resumen.json)" in pr["pasos"], f"el progreso dice qué archivo leyó ({pr and pr['pasos']})")
+    ok(pr and "Buscando «skillOverrides» en la documentación" in pr["pasos"] and "Escribiendo la respuesta" in pr["pasos"], "y qué buscó en la documentación")
+    h, out = en_hilo("tarea-lenta", lambda: srv.preguntar_claude("hola"), "lento")
+    for _ in range(100):
+        pr = srv.progreso("tarea-lenta")
+        if pr and any(x.startswith("Buscando") for x in pr["pasos"]):
+            break
+        time.sleep(0.2)
+    ok(pr and pr["etapa"] == "claude" and not pr["terminada"], "mientras trabaja, el progreso muestra la etapa en curso")
+    t0 = time.time()
+    ok(srv.cancelar_tarea("tarea-lenta"), "se puede cancelar una consulta en curso")
+    h.join(20)
+    ok(str(out.get("e")) == "Cancelado." and time.time() - t0 < 15, f"cancelar corta a Claude enseguida ({out.get('e')}, {time.time() - t0:.1f} s)")
+    ok(not srv.cancelar_tarea("tarea-lenta") and not srv.cancelar_tarea("../x") and not srv.cancelar_tarea(None), "cancelar algo terminado o con un id inválido no hace nada")
+    h, out = en_hilo("tarea-err", lambda: srv.preguntar_claude("hola"), "error")
+    h.join(30)
+    ok("Not logged in" in str(out.get("e")), f"si Claude Code falla, muestra su motivo ({out.get('e')})")
+    h, out = en_hilo("tarea-iserr", lambda: srv.preguntar_claude("hola"), "is_error")
+    h.join(30)
+    ok("no hay sesión" in str(out.get("e")), "si Claude responde con error, lo muestra")
+    respuestas = iter(["<plan>" + json.dumps(malo) + "</plan>", "<plan>" + json.dumps(bueno) + "</plan>"])
+    srv.preguntar_claude = lambda prompt: next(respuestas)
+    h, out = en_hilo("tarea-reint", lambda: srv.proponer_arreglo({"tipo": "chequeo"}))
+    h.join(30)
+    pr = srv.progreso("tarea-reint")
+    ok(out.get("r") and pr["intento"] == 2 and pr["de"] == 2 and pr["etapa"] == "validando", f"el progreso cuenta el reintento ({pr})")
+    ok(any("Le pido que la corrija" in x for x in pr["pasos"]), "y explica por qué reintenta")
+    ok(srv.cancelar_tarea("tarea-antes"), "una cancelación que llega antes que el pedido queda anotada")
+    srv.preguntar_claude = preguntar_real
+    h, out = en_hilo("tarea-antes", lambda: srv.preguntar_claude("hola"), "lento")
+    h.join(20)
+    ok(str(out.get("e")) == "Cancelado.", f"y el pedido se corta apenas empieza, sin llamar a Claude ({out.get('e')})")
+    respuestas = iter(["<plan>" + json.dumps(bueno) + "</plan>"])
+    def responde_y_cancela(prompt):
+        srv.cancelar_tarea("tarea-valid")  # cancelan cuando Claude ya respondió
+        return next(respuestas)
+    srv.preguntar_claude = responde_y_cancela
+    h, out = en_hilo("tarea-valid", lambda: srv.proponer_arreglo({"tipo": "chequeo"}))
+    h.join(20)
+    ok(str(out.get("e")) == "Cancelado.", "cancelar mientras valida también corta (no devuelve un plan que nadie espera)")
+    srv.empezar_tarea("../../malo")
+    ok(srv.hilo.tarea is None, "un id de tarea raro se ignora")
+    srv.terminar_tarea()
+    os.environ.pop("FALSO_MODO", None)
 
     print("Rutina de prácticas (simulada)")
     import rutina
@@ -328,6 +422,10 @@ with tempfile.TemporaryDirectory() as t:
     d.update({"intento": hace(8), "fallos": 9}); rutina._escribir(datos, d)
     ok(not rutina.toca(datos, 15), "con muchas fallas seguidas espera 15 días, no reintenta a diario")
     ok(not rutina.toca(datos, 0), "CENTRO_DIAS_PRACTICAS=0 apaga la rutina")
+    previo_c = rutina.leer(datos)
+    rutina.marcar_intento(datos)
+    rutina.restaurar_intento(datos, previo_c.get("intento"))
+    ok(rutina.leer(datos).get("intento") == previo_c.get("intento"), "cancelar una revisión deja el intento como estaba (no hace esperar)")
     # entradas rotas en el archivo (editado a mano): el tablero y el medidor siguen andando
     (datos / rutina.ARCHIVO).write_text(json.dumps({"nuevas": [{"titulo": "sin url"}, 3], "obsoletas": [{"x": 1}]}), "utf-8")
     ok(len(rutina.completas(datos)["practicas"]) == len(rutina.base()["practicas"]), "un archivo con entradas rotas no rompe la lista")

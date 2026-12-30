@@ -219,6 +219,115 @@ NO_LEER = ["Read(~/.claude/settings.json)", "Read(~/.claude/settings.local.json)
            "Read(**/.claude/settings.local.json)", "Read(**/.claude/settings.json)", "Read(**/.mcp.json)",
            "Read(**/*.pem)", "Read(**/*.key)", "Read(~/.ssh/**)", "Read(~/.aws/**)"]
 
+# ---------- progreso de las consultas a Claude (el tablero lo muestra mientras espera) ----------
+TAREAS = {}  # id que manda la página -> {etapa, pasos, desde, intento, de, proc, cancelada, fin}
+candado_tareas = threading.Lock()
+hilo = threading.local()  # la tarea del pedido que atiende este hilo
+ID_TAREA = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
+CANCELADAS = {}  # id -> hora: una cancelación que llegó antes que el pedido (los dos pedidos corren en hilos distintos)
+
+def avance(etapa=None, paso=None, **extra):
+    t = TAREAS.get(getattr(hilo, "tarea", None))
+    if not t:
+        return
+    if t.get("cancelada") and etapa:
+        raise RuntimeError("Cancelado.")  # cancelada entre etapas (preparando o validando): no sigue
+    with candado_tareas:
+        if etapa:
+            t["etapa"] = etapa
+        if paso:
+            t["pasos"] = (t["pasos"] + [paso])[-8:]
+        t.update(extra)
+
+def empezar_tarea(ident):
+    hilo.tarea = ident if isinstance(ident, str) and ID_TAREA.match(ident) else None
+    with candado_tareas:
+        for k in [k for k, v in TAREAS.items() if v.get("fin") and time.time() - v["fin"] > 600]:
+            TAREAS.pop(k)  # las terminadas hace rato
+        for k in [k for k, v in CANCELADAS.items() if time.time() - v > 600]:
+            CANCELADAS.pop(k)
+        if hilo.tarea:
+            TAREAS[hilo.tarea] = {"etapa": "preparando", "pasos": [], "desde": time.time(), "intento": 1, "de": 1,
+                                  "cancelada": CANCELADAS.pop(hilo.tarea, None) is not None}
+
+def terminar_tarea():
+    t = TAREAS.get(getattr(hilo, "tarea", None))
+    if t:
+        with candado_tareas:
+            t["fin"] = time.time()
+            t.pop("proc", None)
+    hilo.tarea = None
+
+def matar(proc):
+    """Corta el proceso y sus hijos (si Claude Code se lanza por un .cmd o un script, el hijo es el que trabaja)."""
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=15, creationflags=SIN_VENTANA)
+        else:
+            os.killpg(proc.pid, 9)
+    except Exception:
+        pass
+    if proc.poll() is None:
+        proc.kill()
+
+def cancelar_tarea(ident):
+    if not isinstance(ident, str) or not ID_TAREA.match(ident):
+        return False
+    with candado_tareas:
+        t = TAREAS.get(ident)
+        if not t:
+            CANCELADAS[ident] = time.time()  # el pedido todavía no llegó: se cancela apenas empiece
+            return True
+        if t.get("fin"):
+            return False
+        t["cancelada"] = True
+        proc = t.get("proc")
+    if proc:
+        matar(proc)
+    return True
+
+def progreso(ident):
+    t = TAREAS.get(ident)
+    if not t:
+        return None
+    return {"etapa": t["etapa"], "pasos": t["pasos"], "segundos": round((t.get("fin") or time.time()) - t["desde"]),
+            "intento": t["intento"], "de": t["de"], "terminada": bool(t.get("fin")), "cancelada": bool(t.get("cancelada"))}
+
+def _corto(ruta):
+    """Una ruta como la entiende la persona: tus datos, la documentación, una skill o ~/..."""
+    try:
+        r = Path(str(ruta)).resolve()
+    except Exception:
+        return str(ruta)[:80]
+    for base_, nombre in ((VISTA / "docs", "la documentación"), (VISTA, "tus datos")):
+        try:
+            rel = r.relative_to(base_.resolve()).as_posix()
+            return f"{nombre} ({rel})" if rel != "." else nombre
+        except ValueError:
+            pass
+    partes = r.parts
+    if "skills" in partes and partes.index("skills") + 1 < len(partes):
+        return "la skill " + partes[partes.index("skills") + 1]
+    if "agents" in partes and r.suffix == ".md":
+        return "el agente " + r.stem
+    try:
+        return "~/" + r.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return r.name
+
+def describir(nombre, entrada):
+    entrada = entrada if isinstance(entrada, dict) else {}
+    if nombre == "Read":
+        return "Leyendo " + _corto(entrada.get("file_path", ""))
+    if nombre == "Grep":
+        donde = _corto(entrada["path"]) if entrada.get("path") else "tus datos y la documentación"
+        return f"Buscando «{str(entrada.get('pattern', ''))[:50]}» en {donde}"
+    if nombre == "Glob":
+        return f"Buscando archivos «{str(entrada.get('pattern', ''))[:50]}»"
+    return "Usando " + str(nombre)[:30]
+
 def preguntar_claude(prompt):
     encontrado = version_claude()
     if not encontrado:
@@ -227,21 +336,74 @@ def preguntar_claude(prompt):
     if version and version < VERSION_MINIMA:
         raise RuntimeError("Tu Claude Code es la versión " + ".".join(map(str, version)) + " y el Centro necesita la "
                            + ".".join(map(str, VERSION_MINIMA)) + " o más nueva para consultarlo en modo solo lectura seguro. Actualizalo con: claude update")
+    avance("preparando", "Preparando tus datos y la documentación oficial")
     armar_vista()
     asegurar_docs()
-    cmd = [exe, "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config",
+    cmd = [exe, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config",
            "--tools", "Read,Glob,Grep", "--permission-mode", "dontAsk", "--allowedTools", "Read,Glob,Grep",
            "--disallowedTools", *NO_LEER, "--add-dir", str(Path.home() / ".claude"),
            "--setting-sources", "user"]
-    code, out, err = correr(cmd, timeout=600, entrada=prompt.encode("utf-8"), cwd=str(VISTA))
+    avance("claude", "Claude empezó a revisar")
+    t = TAREAS.get(getattr(hilo, "tarea", None))
+    if t and t.get("cancelada"):
+        raise RuntimeError("Cancelado.")
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(VISTA),
+                            creationflags=SIN_VENTANA, start_new_session=os.name != "nt",
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    if t:
+        with candado_tareas:
+            t["proc"] = proc
+            tarde = t.get("cancelada")
+        if tarde:
+            matar(proc)  # la cancelación llegó mientras arrancaba
+    err = []
+    lector_err = threading.Thread(target=lambda: err.append(proc.stderr.read().decode("utf-8", "replace")), daemon=True)
+    lector_err.start()
+    vencio = []
+    vencido = threading.Timer(600, lambda: (vencio.append(1), matar(proc)))  # tope: 10 minutos
+    vencido.start()
+    final, escribiendo = None, False
     try:
-        env = json.loads(out)
-    except ValueError:
-        motivo = next((l.strip() for l in err.splitlines() if l.strip()), "")
+        try:
+            proc.stdin.write(prompt.encode("utf-8"))
+            proc.stdin.close()
+        except OSError:
+            pass  # se cerró enseguida: el motivo queda en stderr
+        for linea in proc.stdout:
+            try:
+                ev = json.loads(linea)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            if ev.get("type") == "assistant":
+                for c in (ev.get("message") or {}).get("content") or []:
+                    if c.get("type") == "tool_use":
+                        avance(paso=describir(c.get("name"), c.get("input")))
+                    elif c.get("type") == "text" and not escribiendo:
+                        escribiendo = True
+                        avance(paso="Escribiendo la respuesta")
+            elif ev.get("type") == "result":
+                final = ev
+        proc.wait()
+        lector_err.join(5)  # el motivo de una falla llega por stderr: esperarlo antes de leerlo
+    finally:
+        vencido.cancel()
+        if proc.poll() is None:
+            matar(proc)  # salió por un error inesperado: que no quede corriendo sin tope
+        if t:
+            with candado_tareas:
+                t.pop("proc", None)
+    if t and t.get("cancelada"):
+        raise RuntimeError("Cancelado.")
+    if final is None:
+        if vencio:
+            raise subprocess.TimeoutExpired(cmd, 600)
+        motivo = next((l.strip() for l in "".join(err).splitlines() if l.strip()), "")
         raise RuntimeError("Claude Code: " + (motivo[:300] or "no respondió (¿está logueado?)"))
-    if env.get("is_error"):
-        raise RuntimeError(str(env.get("result") or "error de Claude Code")[:300])
-    return str(env.get("result", ""))
+    if final.get("is_error"):
+        raise RuntimeError(str(final.get("result") or "error de Claude Code")[:300])
+    return str(final.get("result", ""))
 
 REGLAS_ARREGLO = """Cómo trabajar:
 - Datos de la persona en la carpeta actual: resumen.json (chequeos y buenas prácticas), componentes.json (inventario con usos), config.json (permisos y settings SIN secretos), perfil.json.
@@ -288,8 +450,10 @@ def proponer_arreglo(tema, intentos=2):
     """Pide el arreglo a Claude y lo valida. Si no se puede aplicar, le devuelve el error y reintenta una vez."""
     prompt = PROMPT_ARREGLO.format(tema=json.dumps(tema, ensure_ascii=False, indent=1)[:20000], home=Path.home().as_posix())
     error = ""
-    for _ in range(intentos):
+    for i in range(intentos):
+        avance(intento=i + 1, de=intentos)
         texto = preguntar_claude(prompt + (f"\n\nTu respuesta anterior no se pudo aplicar: {error}\nRevisá los archivos de nuevo y corregila." if error else ""))
+        avance("validando", "Comprobando que el cambio se pueda aplicar tal cual")
         try:
             plan = _json_de(texto, "plan")
             cambios, _ = arreglos.preparar(plan)
@@ -298,19 +462,25 @@ def proponer_arreglo(tema, intentos=2):
             error = "no era JSON válido entre <plan> y </plan>. Respuesta: " + texto[:400]
         except arreglos.ErrorArreglo as e:
             error = str(e)
+        if i + 1 < intentos:
+            avance(paso=f"La propuesta no se podía aplicar ({error[:140]}). Le pido que la corrija.")
     raise RuntimeError("Claude no pudo armar un arreglo aplicable: " + error[:300])
 
 def proponer_lote(maximo=8, intentos=2):
     """Plan de varios arreglos. Se queda con los que validan; si ninguno sirve, reintenta una vez con los errores."""
     prompt = PROMPT_LOTE.format(maximo=maximo, home=Path.home().as_posix())
     error = ""
-    for _ in range(intentos):
+    for i in range(intentos):
+        avance(intento=i + 1, de=intentos)
+        if error:
+            avance(paso=f"Ningún arreglo se podía aplicar ({error[:140]}). Le pido que los corrija.")
         texto = preguntar_claude(prompt + (f"\n\nTu respuesta anterior no se pudo aplicar: {error}\nRevisá los archivos de nuevo y corregila." if error else ""))
         try:
             lista = _json_de(texto, "planes").get("arreglos") or []
         except (ValueError, AttributeError, TypeError):
             error = "no era JSON válido entre <planes> y </planes>"
             continue
+        avance("validando", "Comprobando que cada arreglo se pueda aplicar tal cual")
         buenos, malos = [], []
         for plan in (lista if isinstance(lista, list) else [])[:maximo]:
             try:
@@ -337,8 +507,8 @@ def revisar_practicas():
     if not rutina.tomar(DATOS):
         raise RuntimeError("La rutina de prácticas ya está corriendo.")
     try:
-        rutina.marcar_intento(DATOS)  # si se corta (se cierra el tablero), no se vuelve a pagar al reabrir
         antes = rutina.leer(DATOS)
+        rutina.marcar_intento(DATOS)  # si se corta (se cierra el tablero), no se vuelve a pagar al reabrir
         try:
             with candado_docs:
                 asegurar_docs(dias=1)  # la documentación de hoy
@@ -347,9 +517,13 @@ def revisar_practicas():
                 indice = VISTA / "docs" / "indice.md"
                 docs_de = time.strftime("%Y-%m-%d", time.localtime(indice.stat().st_mtime))
             respuesta = _json_de(preguntar_claude(rutina.prompt()), "rutina")
+            avance("validando", "Verificando cada propuesta contra la documentación")
             with candado_docs:
                 nuevas, obsoletas, descartes = rutina.validar(respuesta, rutina.urls_del_indice(indice), indice.parent, DATOS)
         except Exception as e:
+            if str(e) == "Cancelado.":
+                rutina.restaurar_intento(DATOS, antes.get("intento"))  # la persona la cortó: ni falla ni espera
+                raise
             rutina.guardar(DATOS, [], [], "", error=str(e) or type(e).__name__)
             raise RuntimeError(f"La rutina de prácticas no pudo terminar: {e}")
         rutina.guardar(DATOS, nuevas, obsoletas, docs_de, descartes=descartes)
@@ -408,6 +582,11 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 return self.responder(200, {"rev": rev, "docs": {k: v["data"] for k, v in base.items()},
                                             "versiones": {k: v["version"] for k, v in base.items()}})
+        if u.path == "/api/progreso":
+            if self.headers.get("X-Token") != TOKEN:
+                return self.responder(403, {"error": "token"})
+            pr = progreso((parse_qs(u.query).get("id") or [""])[0])
+            return self.responder(200, pr) if pr else self.responder(404, {"error": "no existe"})
         nombre = "index.html" if u.path in ("/", "/index.html") else u.path.lstrip("/").removeprefix("kit/")
         if nombre == "practicas_base.json":  # la lista que ve el tablero incluye lo que sumó la rutina de esta persona
             return self.responder(200, json.dumps(rutina.completas(DATOS), ensure_ascii=False).encode("utf-8"), TIPOS[".json"])
@@ -426,7 +605,11 @@ class H(BaseHTTPRequestHandler):
             if n > 2_000_000:
                 return self.responder(413, {"error": "muy grande"})
             q = json.loads(self.rfile.read(n) or b"{}")
+            q = q if isinstance(q, dict) else {}
             ruta = urlparse(self.path).path
+            if ruta == "/api/cancelar":
+                return self.responder(200, {"ok": cancelar_tarea(str(q.get("tarea", "")))})
+            empezar_tarea(q.get("tarea"))
             if ruta == "/api/doc":
                 path, op = str(q.get("path", "")), q.get("op", "set")
                 if op not in ("set", "merge", "delete") or not ESCRIBIBLE.match(path):
@@ -482,6 +665,8 @@ class H(BaseHTTPRequestHandler):
             return self.responder(504, {"error": "tardó demasiado"})
         except Exception as e:
             return self.responder(500, {"error": str(e)[:400]})
+        finally:
+            terminar_tarea()
 
 class Servidor(ThreadingHTTPServer):
     # En Windows, SO_REUSEADDR deja que dos procesos escuchen el mismo puerto: el segundo tablero "robaría" el del primero.

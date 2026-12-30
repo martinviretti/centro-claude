@@ -137,6 +137,16 @@ def marcar_intento(datos_dir):
     _escribir(datos_dir, d)
 
 
+def restaurar_intento(datos_dir, previo):
+    """Si la persona cancela una revisión, vuelve el intento a como estaba: cancelar no es fallar ni hace esperar."""
+    d = leer(datos_dir)
+    if previo:
+        d["intento"] = previo
+    else:
+        d.pop("intento", None)
+    _escribir(datos_dir, d)
+
+
 def urls_del_indice(indice: Path):
     """Las páginas de la documentación oficial bajada: el único lugar de donde puede salir una fuente.
     Devuelve {url: (título, archivo de la página)}."""

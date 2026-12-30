@@ -61,6 +61,10 @@ Sin el plugin tenés el tablero completo: decisiones aplicables, buenas práctic
 
 La primera vez que se abre el tablero (con el plugin o sin él) deja **Centro Claude Code** a mano: un `.lnk` en el escritorio de Windows, un `.desktop` en el escritorio y el menú de Linux, y en macOS una app en `~/Applications` (aparece en Launchpad y Spotlight; el escritorio de Mac está protegido y escribir ahí te pediría un permiso que no pediste). Usa el ícono de la app de escritorio de Claude si la tenés instalada; si no, uno propio. Si lo borrás, no vuelve a aparecer. Para recrearlo: `python plugins/centro/app/servidor.py --datos ~/.centro-claude --acceso` (con el plugin, la carpeta de datos es `~/.claude/plugins/data/centro-centro-claude`). `CENTRO_ACCESO=0` evita que se cree.
 
+### Mientras Claude trabaja
+
+Cuando un botón le pide algo a Claude (Arreglar, el plan en lote, revisar las prácticas), el panel muestra en vivo la etapa, cuánto lleva y lo último que hizo ("Leyendo la skill X", "Buscando … en la documentación"). Con **Cancelar**, o cerrando el panel, se corta en el momento y no cambia nada.
+
 ## Comandos
 
 | Comando | Qué hace |

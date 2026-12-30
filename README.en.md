@@ -59,6 +59,10 @@ You get the full dashboard, including fixes, the batch plan, history and the ass
 
 The first time the dashboard opens (with or without the plugin) it adds a **Centro Claude Code** shortcut: a `.lnk` on the Windows desktop, a `.desktop` file on the Linux desktop and app menu, and on macOS an app in `~/Applications` (shows up in Launchpad and Spotlight; the Mac desktop is privacy-protected and writing there would trigger a permission prompt you never asked for). It uses the Claude desktop app's icon if you have it installed, or its own otherwise. If you delete it, it won't come back. To recreate it: `python plugins/centro/app/servidor.py --datos ~/.centro-claude --acceso` (with the plugin, the data folder is `~/.claude/plugins/data/centro-centro-claude`). Set `CENTRO_ACCESO=0` to skip it.
 
+### While Claude works
+
+When a button asks Claude for something (Fix, the batch plan, reviewing practices), the panel shows the current stage, elapsed time and what Claude just did ("Reading skill X", "Searching … in the docs") live. **Cancel**, or closing the panel, stops it right away and changes nothing.
+
 ## Commands
 
 | Command | What it does |

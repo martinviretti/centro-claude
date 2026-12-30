@@ -176,6 +176,16 @@ flowchart TD
 - **Si falla** (sin internet, sin sesión iniciada, respuesta inválida), conserva lo que había, anota el error y reintenta cada vez más espaciado: 1, 3, 7 y después 15 días.
 - **Costo:** una consulta a `claude -p` cada 15 días. `CENTRO_DIAS_PRACTICAS=0` la apaga; el botón "Revisar ahora" la corre a pedido. El hook no la lanza en la misma sesión que la medición semanal; al terminar mide ella, y el aviso compara esa medición con la anterior.
 
+### Progreso mientras Claude trabaja
+
+Arreglar con Claude, el plan en lote y "Revisar ahora" tardan de 30 segundos a varios minutos. Para que no sea una pantalla quieta:
+
+- La página manda un id de tarea (`tarea`) con el pedido y consulta `GET /api/progreso?id=` cada segundo.
+- El servidor corre `claude -p` con `--output-format stream-json --verbose` y lee los eventos a medida que llegan: cada lectura o búsqueda de Claude se traduce a algo legible ("Leyendo la skill X", "Buscando «permissions.deny» en la documentación"). Las rutas se acortan a "tus datos", "la documentación", "la skill X" o `~/…`.
+- Etapas reales: preparar datos y documentación, Claude revisando (con "segundo intento" si la primera propuesta no validó y por qué), y validar que se pueda aplicar.
+- **Cancelar** (o cerrar el panel) llama a `/api/cancelar`, que mata el árbol de procesos de Claude Code (`taskkill /T` en Windows, grupo de procesos en macOS y Linux). Cancelar la rutina no cuenta como falla.
+- Pasados 4 minutos el panel avisa que está tardando más de lo normal; a los 10 se corta solo.
+
 ### Acceso directo en el escritorio
 
 La primera vez que el tablero abre, un hilo aparte llama a `acceso.crear()`:
@@ -258,6 +268,8 @@ Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
 | `/api/arreglar/deshacer` | Deshace un arreglo por id |
 | `/api/arreglar/historial` | Lista de arreglos |
 | `/api/practicas/revisar` | Corre la rutina de prácticas ahora |
+| `GET /api/progreso?id=` | Etapa, pasos y tiempo de una consulta a Claude en curso |
+| `/api/cancelar` | Corta una consulta a Claude en curso (`{tarea}`) |
 | `/api/cerrar` | Apaga el tablero |
 
 ## Pruebas y CI
@@ -269,6 +281,7 @@ Todas son `POST`, con el header `X-Token`, salvo `GET /api/base`.
 - `arreglos.py`: aplica los cuatro tipos de paso y deshace; rechaza sin escribir nada más de 30 casos prohibidos (hooks, reglas allow amplias, prender plugins, rutas relativas o internas, papeleras dobles, planes mal armados); prueba ids únicos, deshacer fuera de orden, la vuelta atrás si algo falla (en Windows, con un archivo abierto de verdad), la recuperación de un arreglo cortado, el respaldo vencido y que se respeten BOM y saltos de línea;
 - el reintento y el lote, con un Claude simulado;
 - la rutina de prácticas, con un Claude simulado que devuelve de todo: una práctica válida, fuentes inventadas, links reales con citas que no están en la página, áreas y ids que no son texto, HTML, un intento de retirar una práctica de seguridad y retiros sin cita. Prueba que solo entra lo válido, que el medidor usa la lista nueva, que una segunda vuelta no duplica, restaurar, el candado, la espera creciente después de fallas, que un archivo roto no rompe nada, que el aviso lo dice una sola vez y que una rutina trabada no frena la medición semanal;
+- el progreso, con un Claude Code falso que emite eventos como el real: que diga qué leyó y buscó, la etapa en curso, que cancelar corte enseguida (también si Claude Code se lanza por un `.cmd`), que muestre el motivo si Claude Code falla y que cuente el reintento;
 - el acceso directo, en un escritorio temporal y con una carpeta de datos con espacios, apóstrofo, `$` y paréntesis: que se cree con un ícono válido, que el lanzador abra el servidor con su carpeta, que explique qué hacer si el Centro se movió, que no se recree si la persona lo borró, que `--acceso` lo fuerce, que no pise uno ajeno, que `CENTRO_ACCESO=0` lo apague, que se recupere si se cortó a mitad, que se rehaga si su Python desapareció, que el tablero real lo cree al abrir y que el hook del plugin deje el lanzador en la versión actual.
 
 Nunca toca tu Claude Code real.

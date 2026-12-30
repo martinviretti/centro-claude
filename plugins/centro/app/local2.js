@@ -17,6 +17,63 @@ document.addEventListener('click', e => {
 
 const cargando = n => ocupadoLocal === n ? ' (trabajando…)' : '';
 
+// ---------- progreso de lo que hace Claude (etapas reales del servidor, lo último que leyó y cancelar) ----------
+document.head.insertAdjacentHTML('beforeend', `<style>
+.etapas{list-style:none;margin:0;padding:0;display:grid;gap:8px}.etapas li{display:flex;gap:10px;align-items:center;color:var(--muted)}
+.etapas li.lista{color:var(--fg)}.etapas li.actual{color:var(--fg);font-weight:600}.etapas .marca{width:16px;text-align:center;flex:none}
+.giro{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;display:inline-block;animation:giro .8s linear infinite}
+@keyframes giro{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.giro{animation:none;border-right-color:currentColor;opacity:.6}}
+.ultimos{margin:6px 0 0;padding-left:18px}.ultimos li{color:var(--muted)}.ultimos li:last-child{color:var(--fg)}
+.reloj{font-variant-numeric:tabular-nums;color:var(--muted)}</style>`);
+const ETAPAS = {
+  arreglo: [['preparando', 'Preparar tus datos y la documentación oficial'], ['claude', 'Claude revisa tus archivos y la documentación'], ['validando', 'Comprobar que el cambio se pueda aplicar tal cual']],
+  lote: [['preparando', 'Preparar tus datos, tu perfil y la documentación oficial'], ['claude', 'Claude revisa toda tu configuración'], ['validando', 'Comprobar que cada arreglo se pueda aplicar tal cual']],
+  rutina: [['preparando', 'Bajar la documentación oficial'], ['claude', 'Claude la compara con tu lista de prácticas'], ['validando', 'Verificar cada propuesta contra la documentación']]
+};
+const nuevaTarea = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+let seguido = null;  // {x, etapas, timer}: la consulta que muestra el panel abierto
+function progresoHtml(x, etapas, nota) {
+  const s = Math.max(0, Math.round((Date.now() - x.inicio) / 1000));
+  const pr = x.pr || { etapa: 'preparando', pasos: [], intento: 1, de: 1 };
+  const i = Math.max(0, etapas.findIndex(e => e[0] === pr.etapa));
+  const lista = etapas.map(([k, t], j) => `<li class="${j < i ? 'lista' : j === i ? 'actual' : ''}"><span class="marca">${j < i ? '✓' : j === i ? '<span class="giro" aria-hidden="true"></span>' : '○'}</span>${E(t)}${k === 'claude' && j <= i && pr.intento > 1 ? ' (segundo intento)' : ''}</li>`).join('');
+  const pasos = (pr.pasos || []).filter(p => !/^(Preparando|Claude empezó)/.test(p)).slice(-5);
+  return `<div id="progreso-claude" data-tarea="${E(x.tarea || '')}" class="stack" aria-live="polite">
+<div class="between"><b>${x.cancelando ? 'Cancelando…' : 'Trabajando'}</b><span class="reloj" title="Tiempo transcurrido">${mmss(s)}</span></div>
+<ol class="etapas">${lista}</ol>
+${pasos.length ? `<div class="note small"><b>Lo último que hizo</b><ul class="ultimos">${pasos.map(p => `<li>${E(p)}</li>`).join('')}</ul></div>` : ''}
+${s > 240 ? '<div class="note small">Está tardando más de lo normal: puede ser una configuración grande o mucha demanda en Claude. Podés esperar (se corta sola a los 10 minutos) o cancelar.</div>' : ''}
+<p><small>${E(nota || 'Solo lee: no cambia nada hasta que lo apruebes.')} Si cerrás este panel, se cancela.</small></p>
+<div class="row wrap">${btn('x', 'Cancelar', 'cancelarTarea')}</div></div>`;
+}
+function seguir(x, etapas) {
+  dejarDeSeguir();
+  Object.assign(x, { tarea: nuevaTarea(), inicio: Date.now(), pr: null });
+  const tick = async () => {
+    if (!seguido || seguido.x !== x) return;
+    try { x.pr = await centroApi('/api/progreso?id=' + x.tarea); } catch (e) { /* todavía no llegó al servidor */ }
+    const el = document.getElementById('progreso-claude');
+    if (el && seguido?.x === x) el.outerHTML = progresoHtml(x, etapas, x.nota);
+  };
+  seguido = { x, etapas, timer: setInterval(tick, 1000) };
+  return x.tarea;
+}
+function dejarDeSeguir() { if (seguido) clearInterval(seguido.timer); seguido = null; }
+function cancelarSeguido() {
+  const s = seguido; if (!s || s.x.cancelando) return;
+  s.x.cancelando = true;
+  const el = document.getElementById('progreso-claude'); if (el) el.outerHTML = progresoHtml(s.x, s.etapas, s.x.nota);
+  centroApi('/api/cancelar', { tarea: s.x.tarea }).catch(() => {});
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action=cancelarTarea]'); if (!b) return;
+  e.stopPropagation(); cancelarSeguido();
+}, true);
+$('#detail').addEventListener('close', () => { if (seguido && seguido.x.estado === 'pensando') { seguido.x.cerrado = true; cancelarSeguido(); } });
+const sigueVisible = yo => !yo.cerrado && $('#detail').open && !!document.querySelector(`#progreso-claude[data-tarea="${yo.tarea}"]`);
+const esCancelado = e => /^Cancelado/.test(e?.message || '');
+
 conectar = function () {
   return `<section class="panel padded stack doc"><h2>${D ? 'Tus datos' : 'Midiendo tu Claude Code'}</h2>
 <p>Este tablero corre en tu PC. Lee tu configuración de Claude Code (solo lectura) y guarda todo en la carpeta de datos del plugin. Nada sale de tu PC, salvo lo que el asistente le manda a Claude con tu cuenta.</p>
@@ -92,7 +149,8 @@ const pasoHtml = (p, txt) => {
 function pintarArreglo() {
   const a = arreglo; if (!a) return;
   let h = '';
-  if (a.estado === 'pensando') h = `<p>Claude está revisando tus archivos y la documentación oficial para proponer el cambio exacto. Tarda entre 30 segundos y un par de minutos.</p><p><small>Solo lee: no cambia nada hasta que aprietes Aplicar.</small></p>`;
+  if (a.estado === 'pensando') h = `<p>Claude está armando el cambio exacto para esto. Suele tardar entre 30 segundos y 3 minutos.</p>${progresoHtml(a, ETAPAS.arreglo, a.nota)}`;
+  else if (a.estado === 'cancelado') h = `<div class="note">Cancelado: no se cambió nada.</div>${btn('refresh', 'Probar de nuevo', 'arreglarOtraVez', '', 'primary')}`;
   else if (a.estado === 'error') h = `<div class="note">No pude preparar el arreglo: ${E(a.error)}</div>${btn('refresh', 'Probar de nuevo', 'arreglarOtraVez', '', 'primary')}`;
   else if (a.estado === 'plan') {
     const p = a.plan, pasos = p.pasos || [];
@@ -103,9 +161,11 @@ ${pasos.length ? pasos.map((x, i) => pasoHtml(x, (a.cambios[i] || {}).texto || x
   modal('Arreglar con Claude' + (a.tema.titulo || a.tema.nombre ? ': ' + (a.tema.titulo || a.tema.nombre) : ''), h, true);
 }
 function proponerArreglo(tema) {
-  const yo = arreglo = { tema, estado: 'pensando' }; pintarArreglo();  // cada pedido tiene su objeto: una respuesta vieja no pisa a la nueva
-  centroApi('/api/arreglar/proponer', { tema }).then(r => { if (arreglo !== yo) return; Object.assign(yo, { estado: 'plan', plan: r.plan, cambios: r.cambios }); pintarArreglo(); })
-    .catch(e => { if (arreglo !== yo) return; Object.assign(yo, { estado: 'error', error: e.message }); pintarArreglo(); });
+  const yo = arreglo = { tema, estado: 'pensando', nota: 'Solo lee: no cambia nada hasta que aprietes Aplicar.' };  // cada pedido tiene su objeto: una respuesta vieja no pisa a la nueva
+  const tarea = seguir(yo, ETAPAS.arreglo); pintarArreglo();
+  // solo se pinta si el panel sigue mostrando este pedido: una respuesta tardía no tapa otro panel ni reabre uno cerrado
+  centroApi('/api/arreglar/proponer', { tema, tarea }).then(r => { const ver = sigueVisible(yo); if (seguido?.x === yo) dejarDeSeguir(); Object.assign(yo, { estado: 'plan', plan: r.plan, cambios: r.cambios }); if (arreglo === yo && ver) pintarArreglo(); })
+    .catch(e => { const ver = sigueVisible(yo); if (seguido?.x === yo) dejarDeSeguir(); Object.assign(yo, esCancelado(e) ? { estado: 'cancelado' } : { estado: 'error', error: e.message }); if (arreglo === yo && ver) pintarArreglo(); });
 }
 const repintarSiAbierto = yo => () => { if (arreglo === yo && $('#detail').open) pintarArreglo(); };
 const botonArreglar = val => `<div class="row wrap" style="margin-top:12px">${btn('spark', 'Arreglar con Claude', 'arreglar', val, 'primary')}</div>`;
@@ -155,7 +215,8 @@ decisions = function () { return panelArreglos() + decisionsLocal.apply(this, ar
 function pintarLote() {
   const l = lote; if (!l) return;
   let h = '';
-  if (l.estado === 'pensando') h = '<p>Claude está revisando toda tu configuración, tu perfil y la documentación oficial. Tarda unos minutos.</p><p><small>Solo lee: no cambia nada hasta que elijas qué aplicar.</small></p>';
+  if (l.estado === 'pensando') h = `<p>Claude está armando tu plan de arreglos. Suele tardar entre 2 y 6 minutos.</p>${progresoHtml(l, ETAPAS.lote, l.nota)}`;
+  else if (l.estado === 'cancelado') h = `<div class="note">Cancelado: no se cambió nada.</div>${btn('refresh', 'Probar de nuevo', 'planLote', '', 'primary')}`;
   else if (l.estado === 'error') h = `<div class="note">No pude armar el plan: ${E(l.error)}</div>${btn('refresh', 'Probar de nuevo', 'planLote', '', 'primary')}`;
   else if (l.estado === 'lista') {
     h = `<p>${l.arreglos.length} arreglos, del que más impacto tiene al que menos. Destildá los que no quieras.</p>` +
@@ -172,9 +233,10 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-action]'); if (!b) return;
   const a = b.dataset.action, v = b.dataset.val;
   if (a === 'planLote') {
-    e.stopPropagation(); lote = { estado: 'pensando' }; pintarLote(); const yo = lote;
-    centroApi('/api/arreglar/lote', {}).then(r => { if (lote !== yo) return; Object.assign(lote, { estado: 'lista', arreglos: r.arreglos, descartados: r.descartados }); pintarLote(); })
-      .catch(err => { if (lote !== yo) return; Object.assign(lote, { estado: 'error', error: err.message }); pintarLote(); });
+    e.stopPropagation(); lote = { estado: 'pensando', nota: 'Solo lee: no cambia nada hasta que elijas qué aplicar.' }; const yo = lote;
+    const tarea = seguir(yo, ETAPAS.lote); pintarLote();
+    centroApi('/api/arreglar/lote', { tarea }).then(r => { const ver = sigueVisible(yo); if (seguido?.x === yo) dejarDeSeguir(); Object.assign(yo, { estado: 'lista', arreglos: r.arreglos, descartados: r.descartados }); if (lote === yo && ver) pintarLote(); })
+      .catch(err => { const ver = sigueVisible(yo); if (seguido?.x === yo) dejarDeSeguir(); Object.assign(yo, esCancelado(err) ? { estado: 'cancelado' } : { estado: 'error', error: err.message }); if (lote === yo && ver) pintarLote(); });
   }
   if (a === 'loteAplicar' && lote?.estado === 'lista') {
     e.stopPropagation();
@@ -224,10 +286,25 @@ document.addEventListener('click', e => {
   }
   if (b.dataset.action !== 'revisarPracticas') return;
   e.stopPropagation();
+  if (ocupadoLocal) return flash('Esperá a que termine lo que está en curso.');
+  const yo = { estado: 'pensando', nota: 'Solo lee la documentación: lo que sume o retire se puede deshacer desde acá.' };
+  const tarea = seguir(yo, ETAPAS.rutina);
+  const pintar = () => modal('Revisando la documentación oficial', `<p>Tu Claude Code compara la documentación oficial con tu lista de buenas prácticas. Suele tardar entre 1 y 4 minutos y usa algo de tu plan.</p>${progresoHtml(yo, ETAPAS.rutina, yo.nota)}`, true);
+  pintar();
   accionLocal('rutina', async () => {
-    const r = await centroApi('/api/practicas/revisar', {});
-    flash(`Listo: ${r.sumadas > 0 ? r.sumadas + ' nuevas' : 'nada nuevo'}${r.retiradas > 0 ? ', ' + r.retiradas + ' retiradas' : ''}.`);
-    setTimeout(() => location.reload(), 1500);  // la lista de prácticas se carga al abrir el tablero
+    try {
+      const r = await centroApi('/api/practicas/revisar', { tarea });
+      flash(`Listo: ${r.sumadas > 0 ? r.sumadas + ' nuevas' : 'nada nuevo'}${r.retiradas > 0 ? ', ' + r.retiradas + ' retiradas' : ''}.`);
+      setTimeout(() => location.reload(), 1500);  // la lista de prácticas se carga al abrir el tablero
+    } catch (err) {
+      if (!esCancelado(err)) throw err;
+      flash('Revisión cancelada: no cambió nada.');
+    } finally {
+      const ver = sigueVisible(yo);  // solo cierra su propio panel, nunca el de otro pedido
+      if (seguido?.x === yo) dejarDeSeguir();
+      yo.estado = 'listo';
+      if (ver) $('#detail').close();
+    }
   });
 }, true);
 // marca las prácticas que sumó la rutina
