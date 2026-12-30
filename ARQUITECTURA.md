@@ -220,6 +220,7 @@ flowchart LR
 - **La papelera en vez de borrar.** Equivocarse al sacar una skill no debería costar nada.
 - **La documentación por archivo y no por MCP.** Hay empresas que bloquean los servidores MCP propios por política. El servidor baja `llms-full.txt`, lo parte en una página por archivo con un índice y lo renueva cada 7 días. `claude -p` la busca con Grep y cita la línea `Source:`.
 - **El tablero habla con `window.claude.use(...)`.** `index.html` nació como artefacto de claude.ai y conserva esa interfaz: `db`, `user`, `sample`, `mcp`. `local.js` la implementa contra el servidor local: `db` es `base.json` por `/api/base` y `/api/doc`, y `sample` es `claude -p` por `/api/claude`. `local2.js` reemplaza las pantallas propias de la versión local y suma Arreglar, el plan en lote y el historial. Así el tablero no depende de dónde corre.
+- **La pantalla no se redibuja con un panel abierto, pero no pierde datos.** Si llega una medición nueva mientras hay un panel abierto (por ejemplo, después de Aplicar), se marca como atrasada y se dibuja apenas se cierra el panel. Antes se descartaba y la pantalla quedaba vieja hasta recargar.
 - **Sin dependencias.** Python con la biblioteca estándar y HTML/JS sin build. Se instala y se audita fácil.
 - **Lo que puede escribir la página está acotado.** `/api/doc` solo acepta rutas de perfil, análisis, historial, decisiones y autoevaluaciones. El resumen y el inventario los escribe solo el servidor.
 

@@ -369,11 +369,14 @@ clearTimeout(t);
 if(!conn||!uid){estadoCarga='sin-claude';render();return}
 db=conn;base='data/users/'+uid;live=true;
 const quiet=()=>!busy&&!$('#detail').open&&!$('#confirm').open;
+// datos nuevos que llegaron con un panel abierto: se dibujan apenas se cierra (antes quedaban viejos hasta recargar)
+let atrasado=false;const ponerAlDia=()=>{if(atrasado&&quiet()&&docsU.resumen){atrasado=false;armar()}};
+$('#detail').addEventListener('close',()=>setTimeout(ponerAlDia,0));$('#confirm').addEventListener('close',()=>setTimeout(ponerAlDia,0));setInterval(ponerAlDia,1500);
 const u1=db.collection(base).onSnapshot(snap=>{docsU={};snap.docs.forEach(x=>docsU[x.id]=x.data());perfil=docsU.perfil||null;if(!$('#p-rol'))draft=null;ultimoAnalisis=docsU.analisis||null;
-if(estadoCarga!=='listo'&&!docsU.resumen&&snap.metadata?.fromCache)return;estadoCarga=docsU.resumen?'listo':'vacio';anotarHistorial(docsU.resumen,snap.metadata?.fromCache);if(quiet()||!D)armar()},()=>{estadoCarga='error';render()});
-const u2=db.collection(P('lists/inventario')).onSnapshot(snap=>{paginas=new Map(snap.docs.map(x=>[x.id,x.data()]));if(docsU.resumen&&(quiet()||!D))armar()},()=>{});
+if(estadoCarga!=='listo'&&!docsU.resumen&&snap.metadata?.fromCache)return;estadoCarga=docsU.resumen?'listo':'vacio';anotarHistorial(docsU.resumen,snap.metadata?.fromCache);if(quiet()||!D)armar();else atrasado=true},()=>{estadoCarga='error';render()});
+const u2=db.collection(P('lists/inventario')).onSnapshot(snap=>{paginas=new Map(snap.docs.map(x=>[x.id,x.data()]));if(docsU.resumen&&(quiet()||!D))armar();else if(docsU.resumen)atrasado=true},()=>{});
 const u3=db.collection(P('lists/decisiones')).onSnapshot(snap=>{dec=new Map(snap.docs.map(x=>[x.id,x.data()]));if(!busy){if($('#confirm').open){$('#confirm').close();task=null;flash('Las decisiones cambiaron. Revisá antes de confirmar.')}if(D)render()}},()=>{});
-const u4=db.collection(P('lists/autoeval')).onSnapshot(snap=>{auto=new Map(snap.docs.map(x=>[x.id,x.data()]));if(D&&quiet())render()},()=>{});
+const u4=db.collection(P('lists/autoeval')).onSnapshot(snap=>{auto=new Map(snap.docs.map(x=>[x.id,x.data()]));if(D&&quiet())render();else if(D)atrasado=true},()=>{});
 unsub=()=>[u1,u2,u3,u4].forEach(f=>typeof f==='function'&&f())}
 // Pantalla de conexión
 async function copiar(txt){try{await navigator.clipboard.writeText(txt);flash('Copiado. Pegalo en Claude Code (app de escritorio).')}catch{const t=$('#instr');if(t){t.focus();t.select()}flash('No pude copiar solo: seleccioné el texto, copialo con Ctrl+C.')}}
