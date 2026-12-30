@@ -25,6 +25,11 @@ DIAS_VIEJO = 120
 KIT = 1
 
 
+def avisar(texto):
+    """Avance para el tablero (lo muestra mientras mide). Va por stderr con un prefijo: no ensucia la salida."""
+    print("@@" + texto, file=sys.stderr, flush=True)
+
+
 def cargar(p):
     try:
         return json.loads(Path(p).read_text("utf-8-sig")), None
@@ -102,6 +107,7 @@ skill_uso = cj.get("skillUsage") or {}
 plugin_uso = cj.get("pluginUsage") or {}
 
 # ---------- sesiones: ventana de uso (solo nombres de herramientas)
+avisar("Leyendo tus últimas sesiones (solo qué herramientas y skills se usaron)")
 archivos = sorted(glob.glob(str(CL / "projects" / "*" / "*.jsonl")), key=os.path.getmtime, reverse=True)[:VENTANA_SESIONES]
 mt = [os.path.getmtime(f) for f in archivos] or [time.time()]
 v_desde, v_hasta = min(mt), max(mt)
@@ -162,6 +168,7 @@ def agregar(**c):
 
 
 # ---------- plugins instalados
+avisar("Revisando tus skills y plugins")
 plugins_inst = ((cargar(CL / "plugins" / "installed_plugins.json")[0] or {}).get("plugins") or {})
 rutas_plugin, nombres_plugin_skill = {}, set()
 for clave, inst in plugins_inst.items():
@@ -258,6 +265,7 @@ for clave, ruta in sorted(rutas_plugin.items()):
             usos_ventana=vent, tokens=t if prendido else 0, flags=flags, rec=rec, por=por)
 
 # ---------- agentes
+avisar("Revisando tus agentes y conectores")
 for p in sorted((CL / "agents").glob("*.md")):
     d, err, _ = fm(p)
     if not (d or {}).get("name") and not err:
@@ -286,6 +294,7 @@ for sid in sorted(set(uso_mcp) | mcp_cfg):
             por="Se usa" if n else "Sin llamadas en la ventana")
 
 # ---------- proyectos: los que Claude Code conoce + CLAUDE.md sueltos en tu carpeta de usuario
+avisar("Buscando los CLAUDE.md de tus proyectos")
 proyectos = {}
 for r in (cj.get("projects") or {}):
     p = Path(r)
@@ -352,6 +361,7 @@ for p in mds:
             flags=flags, rec="mantener", por="Ajustado" if not flags else "Revisar lo marcado")
 
 # ---------- chequeos de salud
+avisar("Calculando los chequeos y el puntaje")
 BP = "https://code.claude.com/docs/en/best-practices"
 SK = "https://code.claude.com/docs/en/skills"
 MEM = "https://code.claude.com/docs/en/memory"
@@ -454,6 +464,7 @@ pts = {"bien": 1, "info": 1, "ojo": 0.5, "mal": 0}
 puntaje = round(100 * sum(pts[c["estado"]] * c["peso"] for c in chequeos) / max(1, sum(c["peso"] for c in chequeos)))
 
 # ---------- buenas prácticas: estado de cada una contra tu configuración
+avisar("Comparando tu configuración con las buenas prácticas")
 sys.path.insert(0, str(AQUI))
 import rutina  # la lista base más lo que sumó o retiró la rutina de esta persona
 PB = rutina.completas(sys.argv[sys.argv.index("--datos") + 1] if "--datos" in sys.argv else None)

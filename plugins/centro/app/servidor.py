@@ -73,7 +73,33 @@ def correr(cmd, timeout=180, entrada=None, cwd=None):
 
 def recolectar():
     salida = DATOS / "conexion.json"
-    code, out, err = correr([sys.executable, str(APP / "recolectar.py"), "--salida", str(salida), "--datos", str(DATOS)], timeout=240)
+    avance("midiendo", "Volviendo a medir tu Claude Code")
+    proc = subprocess.Popen([sys.executable, str(APP / "recolectar.py"), "--salida", str(salida), "--datos", str(DATOS)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=SIN_VENTANA,
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    salida_std = []
+    lector = threading.Thread(target=lambda: salida_std.append(proc.stdout.read().decode("utf-8", "replace")), daemon=True)
+    lector.start()
+    vencio = []
+    tope = threading.Timer(240, lambda: (vencio.append(1), proc.kill()))
+    tope.start()
+    errores = []
+    try:
+        for linea in proc.stderr:  # el medidor avisa por stderr qué está revisando
+            t = linea.decode("utf-8", "replace").rstrip()
+            if t.startswith("@@"):
+                avance(paso=t[2:])
+            elif t:
+                errores.append(t)
+        proc.wait()
+        lector.join(10)
+    finally:
+        tope.cancel()
+        if proc.poll() is None:
+            proc.kill()
+    if vencio:
+        raise subprocess.TimeoutExpired("recolectar.py", 240)
+    code, out, err = proc.returncode, "".join(salida_std), "\n".join(errores)
     if code != 0:
         raise RuntimeError((err or out).strip().splitlines()[-1] if (err or out).strip() else "falló el recolector")
     c = json.loads(salida.read_text("utf-8"))
@@ -331,6 +357,10 @@ def describir(nombre, entrada):
     if nombre == "Glob":
         return f"Buscando archivos «{str(entrada.get('pattern', ''))[:50]}»"
     return "Usando " + str(nombre)[:30]
+
+def puntaje_actual():
+    r = (base.get(f"{USR}/resumen") or {}).get("data") or {}
+    return r.get("puntaje")
 
 def preguntar_claude(prompt):
     encontrado = version_claude()
@@ -641,20 +671,31 @@ class H(BaseHTTPRequestHandler):
             if ruta == "/api/arreglar/lote":
                 return self.responder(200, {"ok": True, **proponer_lote()})
             if ruta == "/api/arreglar/aplicar":
-                ident, hecho = arreglos.aplicar(q.get("plan") or {}, DATOS)
+                plan = q.get("plan") or {}
+                antes = puntaje_actual()
+                n = len(plan.get("pasos") or []) if isinstance(plan, dict) else 0
+                avance("aplicando", f"Guardando copia y aplicando {n} {'cambio' if n == 1 else 'cambios'}")
+                ident, hecho = arreglos.aplicar(plan, DATOS)
+                avance(paso="Cambios aplicados; hay copia de respaldo")
+                despues = None
                 try:
                     if q.get("medir", True):
                         recolectar()
+                        despues = puntaje_actual()
                 except Exception as e:
                     hecho.append(f"(no pude volver a medir: {e})")
-                return self.responder(200, {"ok": True, "id": ident, "hecho": hecho})
+                return self.responder(200, {"ok": True, "id": ident, "hecho": hecho, "antes": antes, "despues": despues})
             if ruta == "/api/arreglar/deshacer":
+                antes = puntaje_actual()
+                avance("aplicando", "Volviendo los archivos a como estaban")
                 hecho = arreglos.deshacer(str(q.get("id", "")), DATOS)
+                despues = None
                 try:
                     recolectar()
-                except Exception:
-                    pass
-                return self.responder(200, {"ok": True, "hecho": hecho})
+                    despues = puntaje_actual()
+                except Exception as e:
+                    hecho.append(f"(no pude volver a medir: {e})")
+                return self.responder(200, {"ok": True, "hecho": hecho, "antes": antes, "despues": despues})
             if ruta == "/api/arreglar/historial":
                 return self.responder(200, {"ok": True, "historial": arreglos.historial(DATOS)})
             if ruta == "/api/practicas/revisar":

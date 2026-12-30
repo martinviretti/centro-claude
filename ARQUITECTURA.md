@@ -191,6 +191,7 @@ Arreglar con Claude, el plan en lote y "Revisar ahora" tardan de 30 segundos a v
 - Etapas reales: preparar datos y documentación, Claude revisando (con "segundo intento" si la primera propuesta no validó y por qué), y validar que se pueda aplicar.
 - **Cancelar** (o cerrar el panel) llama a `/api/cancelar`, que mata el árbol de procesos de Claude Code (`taskkill /T` en Windows, grupo de procesos en macOS y Linux). Cancelar la rutina no cuenta como falla.
 - Pasados 4 minutos el panel avisa que está tardando más de lo normal; a los 10 se corta solo.
+- **Aplicar, Deshacer y Aplicar los marcados** muestran lo mismo, sin Cancelar (un cambio a medias no sirve): guardar copia y aplicar, y después volver a medir, que es lo que más tarda. `recolectar.py` avisa por stderr, con el prefijo `@@`, qué está revisando (sesiones, skills y plugins, agentes, CLAUDE.md, chequeos, buenas prácticas), y el servidor lo pasa al progreso. Al terminar, el panel dice cómo cambió el puntaje.
 
 ### Acceso directo en el escritorio
 

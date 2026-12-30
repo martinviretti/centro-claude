@@ -65,7 +65,7 @@ The dashboard opens in its own window, with no tabs or address bar, using Edge o
 
 ### While Claude works
 
-When a button asks Claude for something (Fix, the batch plan, reviewing practices), the panel shows the current stage, elapsed time and what Claude just did ("Reading skill X", "Searching … in the docs") live. **Cancel**, or closing the panel, stops it right away and changes nothing.
+When a button asks Claude for something (Fix, the batch plan, reviewing practices), the panel shows the current stage, elapsed time and what Claude just did ("Reading skill X", "Searching … in the docs") live. **Cancel**, or closing the panel, stops it right away and changes nothing. **Apply** and **Undo** work the same way: you see the change being applied and remeasured, and how much your score moved.
 
 ## Commands
 

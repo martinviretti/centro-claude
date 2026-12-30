@@ -67,7 +67,7 @@ El tablero abre en su propia ventana, sin pestañas ni barra de direcciones, con
 
 ### Mientras Claude trabaja
 
-Cuando un botón le pide algo a Claude (Arreglar, el plan en lote, revisar las prácticas), el panel muestra en vivo la etapa, cuánto lleva y lo último que hizo ("Leyendo la skill X", "Buscando … en la documentación"). Con **Cancelar**, o cerrando el panel, se corta en el momento y no cambia nada.
+Cuando un botón le pide algo a Claude (Arreglar, el plan en lote, revisar las prácticas), el panel muestra en vivo la etapa, cuánto lleva y lo último que hizo ("Leyendo la skill X", "Buscando … en la documentación"). Con **Cancelar**, o cerrando el panel, se corta en el momento y no cambia nada. Al **Aplicar** o **Deshacer** pasa lo mismo: ves cómo se aplica y se vuelve a medir, y al final cuánto cambió tu puntaje.
 
 ## Comandos
 
