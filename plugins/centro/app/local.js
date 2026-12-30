@@ -27,6 +27,9 @@
     }
   }
   const sondear = () => { clearInterval(timer); timer = setInterval(() => document.hidden || leer(false), 2500); };
+  // la ventana avisa que sigue abierta, aunque esté minimizada: así el servidor no se apaga mientras la tengas
+  setInterval(() => api('/api/latido').catch(() => {}), 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) leer(false); });
   const escribir = async (op, path, data) => { await api('/api/doc', { op, path, data }); await leer(false); };
   const db = {
     doc: path => ({

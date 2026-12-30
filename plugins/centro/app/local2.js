@@ -3,7 +3,7 @@ let ocupadoLocal = '', salidaAplicar = '', pruebaHecha = false;
 const accionLocal = async (nombre, fn) => {
   if (ocupadoLocal) return;
   ocupadoLocal = nombre; render();
-  try { await fn(); } catch (e) { flash(e.code === 'token' ? 'Se perdió la conexión con el tablero: volvé a abrirlo con /centro:abrir.' : 'Falló: ' + e.message); }
+  try { await fn(); } catch (e) { flash(e.code === 'token' ? 'Se perdió la conexión con el tablero: volvé a abrirlo con el acceso directo Centro Claude Code o con /centro:abrir.' : 'Falló: ' + e.message); }
   ocupadoLocal = ''; render();
 };
 document.addEventListener('click', e => {
@@ -12,7 +12,7 @@ document.addEventListener('click', e => {
   if (a === 'medir') accionLocal('medir', async () => { await centroApi('/api/recolectar', {}); flash('Listo: tu Claude Code se midió de nuevo.'); });
   if (a === 'aplicarPrueba') accionLocal('prueba', async () => { salidaAplicar = (await centroApi('/api/aplicar', { prueba: true })).salida; pruebaHecha = true; });
   if (a === 'aplicarYa') accionLocal('aplicar', async () => { salidaAplicar = (await centroApi('/api/aplicar', { prueba: false })).salida; pruebaHecha = false; flash('Decisiones aplicadas. Hay copia de respaldo de tus settings.'); });
-  if (a === 'cerrarTablero') centroApi('/api/cerrar', {}).finally(() => { document.body.innerHTML = '<p style="padding:2rem;font:16px system-ui">Tablero cerrado. Abrilo de nuevo con <b>/centro:abrir</b> en Claude Code.</p>'; });
+  if (a === 'cerrarTablero') centroApi('/api/cerrar', {}).finally(() => { document.body.innerHTML = '<p style="padding:2rem;font:16px system-ui">Tablero cerrado. Abrilo de nuevo con el acceso directo <b>Centro Claude Code</b> o con <b>/centro:abrir</b> en Claude Code.</p>'; });
 }, true);
 
 const cargando = n => ocupadoLocal === n ? ' (trabajando…)' : '';
@@ -77,7 +77,7 @@ const esCancelado = e => /^Cancelado/.test(e?.message || '');
 conectar = function () {
   return `<section class="panel padded stack doc"><h2>${D ? 'Tus datos' : 'Midiendo tu Claude Code'}</h2>
 <p>Este tablero corre en tu PC. Lee tu configuración de Claude Code (solo lectura) y guarda todo en la carpeta de datos del plugin. Nada sale de tu PC, salvo lo que el asistente le manda a Claude con tu cuenta.</p>
-${estadoCarga === 'error' ? '<div class="note">Se perdió la conexión con el servidor local. Volvé a abrir el tablero con <b>/centro:abrir</b> en Claude Code.</div>' : ''}
+${estadoCarga === 'error' ? '<div class="note">Se perdió la conexión con el servidor local. Volvé a abrir el tablero con el acceso directo <b>Centro Claude Code</b> o con <b>/centro:abrir</b> en Claude Code.</div>' : ''}
 <div class="row wrap">${btn('refresh', 'Volver a medir' + cargando('medir'), 'medir', '', 'primary')}${D ? `<small>Última medición: ${E(date(D.generado))}</small>` : '<small>Si es la primera vez, tocá "Volver a medir". Tarda menos de un minuto.</small>'}</div></section>
 <div class="split">${sec2('Qué lee (solo lectura)', ['Tus settings: permisos, modo, modelo, plugins prendidos y la lista de hooks. De las variables de entorno, solo los nombres.', 'Tus skills, agentes, comandos y plugins: nombre, descripción, largo y si el encabezado está roto.', 'Cada CLAUDE.md: global, de cada proyecto donde usaste Claude Code y los que haya en tu carpeta de usuario (hasta 4 niveles).', 'Tus últimas 50 sesiones: solo nombres de herramientas, skills y subagentes usados, y horas activas.'])}
 ${sec2('Qué NO lee', ['El contenido de tus conversaciones.', 'Valores de variables de entorno, tokens, headers o claves de servidores MCP.', 'Tus documentos, código o archivos de trabajo.', 'No cambia nada al medir: aplicar decisiones es otro paso, que hacés vos desde Decisiones.'])}</div>

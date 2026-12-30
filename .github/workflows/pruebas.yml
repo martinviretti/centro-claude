@@ -49,6 +49,7 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       CENTRO_DIAS_PRACTICAS: "0"  # la rutina de prácticas necesita una cuenta logueada
+      CENTRO_VENTANA: "0"  # sin ventanas de navegador en las máquinas de GitHub
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

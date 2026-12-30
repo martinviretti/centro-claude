@@ -176,6 +176,12 @@ flowchart TD
 - **Si falla** (sin internet, sin sesión iniciada, respuesta inválida), conserva lo que había, anota el error y reintenta cada vez más espaciado: 1, 3, 7 y después 15 días.
 - **Costo:** una consulta a `claude -p` cada 15 días. `CENTRO_DIAS_PRACTICAS=0` la apaga; el botón "Revisar ahora" la corre a pedido. El hook no la lanza en la misma sesión que la medición semanal; al terminar mide ella, y el aviso compara esa medición con la anterior.
 
+### Ventana propia y cuándo se apaga
+
+- `abrir_ventana()` busca Edge o Chrome (Windows, macOS, Linux) y abre el tablero con `--app=URL`: ventana propia, sin pestañas ni barra de direcciones, con el ícono de `/icono` (en Windows, el `centro.ico` del acceso directo; si no está, o en macOS y Linux, el propio). Si no hay ninguno o `CENTRO_VENTANA=0`, usa el navegador.
+- La ventana llama a `GET /api/latido` cada minuto, también minimizada (el sondeo de datos se pausa cuando está oculta; el latido no). El servidor se apaga solo si pasan 30 minutos sin ningún pedido (`CENTRO_INACTIVO`), o sea, media hora después de cerrar la ventana. En el modo app la ventana tiene una sola pestaña, que es la activa, así que el navegador no la duerme; en una pestaña común (sin Edge ni Chrome, o con `CENTRO_VENTANA=0`) el navegador puede dormirla y entonces el tablero se apaga a la media hora.
+- Al volver de una suspensión, el reloj salta horas de golpe: el vigilante lo detecta (más de 2 minutos entre dos vueltas de 30 segundos) y le da a la ventana tiempo para volver a avisar, en vez de apagarse.
+
 ### Progreso mientras Claude trabaja
 
 Arreglar con Claude, el plan en lote y "Revisar ahora" tardan de 30 segundos a varios minutos. Para que no sea una pantalla quieta:

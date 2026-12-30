@@ -17,7 +17,7 @@ Avisá en una línea qué vas a hacer: levantar un tablero en esta PC (solo escu
 
 3. **Esperá a que abra.** Leé `${CLAUDE_PLUGIN_DATA}/servidor.log` cada pocos segundos, hasta 2 minutos (la primera vez mide todo antes de abrir). Cuando aparezca `Tablero abierto en` o `Ya estaba abierto`, el navegador ya se abrió solo. Si no aparece, mostrá las últimas líneas de `servidor.err` y pará.
 
-4. **Cerrá en 2 o 3 líneas:** que el tablero está abierto en el navegador (si no se abrió, que abra la URL del log), que se cierra solo tras 3 horas sin uso, que la próxima vez lo puede abrir con el acceso directo **Centro Claude Code** del escritorio (si `${CLAUDE_PLUGIN_DATA}/acceso.json` tiene `rutas`; se crea a los pocos segundos de abrir), y:
+4. **Cerrá en 2 o 3 líneas:** que el tablero está abierto en su propia ventana (si no se abrió, que abra la URL del log), que mientras la ventana esté abierta no se apaga y que se cierra solo media hora después de cerrarla, que la próxima vez lo puede abrir con el acceso directo **Centro Claude Code** del escritorio (si `${CLAUDE_PLUGIN_DATA}/acceso.json` tiene `rutas`; se crea a los pocos segundos de abrir), y:
    - si `${CLAUDE_PLUGIN_DATA}/base.json` no tiene un documento que termine en `/perfil`, sugerí `/centro:entrevista` para que las recomendaciones se ajusten a su trabajo;
    - si ya tiene perfil, sugerí `/centro:recomendar` para el plan de mejoras.
 

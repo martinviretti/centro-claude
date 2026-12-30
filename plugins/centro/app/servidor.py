@@ -6,7 +6,9 @@ Uso:  python servidor.py --datos DIR [--puerto N] [--no-abrir]
 - Solo escucha en 127.0.0.1 y pide un token (va en la URL que abre) para cualquier dato o acción.
 - Guarda todo en DIR (la carpeta de datos del plugin): base.json, conexion.json, respaldos/.
 - Si ya hay uno corriendo para esa carpeta, abre el navegador en ese y termina.
-- Se apaga solo después de 3 horas sin uso, o con el botón "Cerrar tablero".
+- Abre en su propia ventana (modo app de Edge o Chrome); si no hay ninguno, en el navegador.
+- Se apaga solo 30 minutos después de cerrar la ventana, o con el botón "Cerrar tablero". Con la ventana
+  abierta no se apaga, ni siquiera si la PC se suspende.
 Solo usa la biblioteca estándar de Python.
 """
 import json, os, re, secrets, shutil, subprocess, sys, threading, time, urllib.request, webbrowser
@@ -28,7 +30,9 @@ BASE_F = DATOS / "base.json"
 INFO_F = DATOS / "servidor.json"
 USR = "data/users/local"
 DOCS_URL = "https://code.claude.com/docs/mcp"
-INACTIVO = 3 * 3600
+# Se apaga solo cuando nadie lo usa: la ventana abierta avisa cada minuto (/api/latido), aunque esté minimizada.
+# Sin ventana y sin pedidos durante este tiempo, se cierra. CENTRO_INACTIVO (segundos) lo cambia.
+INACTIVO = float(os.environ.get("CENTRO_INACTIVO") or 30 * 60)
 DIAS_PRACTICAS = float(os.environ.get("CENTRO_DIAS_PRACTICAS") or 15)  # 0 apaga la rutina de prácticas
 SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -582,6 +586,16 @@ class H(BaseHTTPRequestHandler):
             with lock:
                 return self.responder(200, {"rev": rev, "docs": {k: v["data"] for k, v in base.items()},
                                             "versiones": {k: v["version"] for k, v in base.items()}})
+        if u.path == "/api/latido":  # la ventana sigue abierta
+            if self.headers.get("X-Token") != TOKEN:
+                return self.responder(403, {"error": "token"})
+            ultimo_uso = time.time()
+            return self.responder(200, {"ok": True})
+        if u.path == "/icono":  # el ícono de la ventana: el del acceso directo si ya está armado
+            ico = DATOS / "centro.ico"
+            if ico.exists():
+                return self.responder(200, ico.read_bytes(), "image/x-icon")
+            return self.responder(200, acceso.png_propio(64), "image/png")
         if u.path == "/api/progreso":
             if self.headers.get("X-Token") != TOKEN:
                 return self.responder(403, {"error": "token"})
@@ -668,6 +682,43 @@ class H(BaseHTTPRequestHandler):
         finally:
             terminar_tarea()
 
+def vigilancia(antes, ahora, ultimo, inactivo=None):
+    """Una vuelta del vigilante: (último uso, apagar?). Si entre dos vueltas pasaron más de 2 minutos, la PC
+    estuvo suspendida: se cuenta como uso, para que la ventana alcance a volver a avisar."""
+    if ahora - antes > 120:
+        ultimo = ahora
+    return ultimo, ahora - ultimo > (INACTIVO if inactivo is None else inactivo)
+
+def navegador_app():
+    """Edge o Chrome, para abrir el tablero en su propia ventana (--app), sin pestañas ni barra de direcciones."""
+    if os.environ.get("CENTRO_VENTANA", "").strip() == "0":
+        return None
+    if os.name == "nt":
+        cands = [Path(os.environ.get(v, "")) / sub for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")
+                 for sub in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe") if os.environ.get(v)]
+    elif sys.platform == "darwin":
+        cands = [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+                 Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+                 Path("/Applications/Chromium.app/Contents/MacOS/Chromium")]
+    else:
+        cands = [Path(p) for p in (shutil.which(n) for n in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge")) if p]
+    return next((c for c in cands if c.is_file()), None)
+
+def abrir_ventana(url):
+    nav = navegador_app()
+    if nav:
+        try:
+            kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+            if os.name == "nt":
+                kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED, NEW_GROUP: la ventana no depende del servidor
+            else:
+                kw["start_new_session"] = True
+            subprocess.Popen([str(nav), f"--app={url}", "--window-size=1440,920"], **kw)
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
 class Servidor(ThreadingHTTPServer):
     # En Windows, SO_REUSEADDR deja que dos procesos escuchen el mismo puerto: el segundo tablero "robaría" el del primero.
     allow_reuse_address = os.name != "nt"
@@ -734,7 +785,7 @@ def main():
         url = f"http://127.0.0.1:{previo['puerto']}/?t={previo['token']}"
         print(f"Ya estaba abierto: {url}")
         if "--no-abrir" not in args:
-            webbrowser.open(url)
+            abrir_ventana(url)
         return
     if not base.get(f"{USR}/resumen"):
         print("Primera vez: midiendo tu Claude Code (solo lectura)…", flush=True)
@@ -758,12 +809,17 @@ def main():
     url = f"http://127.0.0.1:{p}/?t={TOKEN}"
     print(f"Tablero abierto en {url}", flush=True)
     if "--no-abrir" not in args:
-        webbrowser.open(url)
+        abrir_ventana(url)
 
     def vigilar():
+        global ultimo_uso
+        antes = time.time()
         while True:
-            time.sleep(60)
-            if time.time() - ultimo_uso > INACTIVO:
+            time.sleep(30)
+            ahora = time.time()
+            ultimo_uso, apagar = vigilancia(antes, ahora, ultimo_uso)
+            antes = ahora
+            if apagar:
                 os._exit(0)
     threading.Thread(target=vigilar, daemon=True).start()
     threading.Thread(target=acceso.crear, args=(DATOS, APP / "servidor.py"), daemon=True).start()  # la primera vez

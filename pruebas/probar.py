@@ -349,6 +349,19 @@ ev(type="result", subtype="success", is_error=(modo == "is_error"), result="no h
     h, out = en_hilo("tarea-valid", lambda: srv.proponer_arreglo({"tipo": "chequeo"}))
     h.join(20)
     ok(str(out.get("e")) == "Cancelado.", "cancelar mientras valida también corta (no devuelve un plan que nadie espera)")
+    print("Ventana propia y cuándo se apaga")
+    t0 = 1_000_000.0
+    ok(srv.vigilancia(t0, t0 + 30, t0 - 10, 1800) == (t0 - 10, False), "con uso reciente no se apaga")
+    ok(srv.vigilancia(t0, t0 + 30, t0 - 1900, 1800)[1], "media hora sin la ventana, se apaga")
+    ok(srv.vigilancia(t0, t0 + 5 * 3600, t0 - 60, 1800) == (t0 + 5 * 3600, False), "al volver de 5 horas de suspensión no se apaga: espera que la ventana avise")
+    ventana_antes = os.environ.get("CENTRO_VENTANA")
+    os.environ["CENTRO_VENTANA"] = "0"
+    ok(srv.navegador_app() is None, "CENTRO_VENTANA=0 usa el navegador de siempre")
+    os.environ.pop("CENTRO_VENTANA")
+    nav = srv.navegador_app()
+    if ventana_antes is not None:
+        os.environ["CENTRO_VENTANA"] = ventana_antes
+    ok(nav is None or nav.is_file(), f"busca Edge o Chrome para la ventana propia ({nav})")
     srv.empezar_tarea("../../malo")
     ok(srv.hilo.tarea is None, "un id de tarea raro se ignora")
     srv.terminar_tarea()
@@ -532,6 +545,14 @@ ev(type="result", subtype="success", is_error=(modo == "is_error"), result="no h
                 break
             time.sleep(1)
         ok(info.get("pid") == pr.pid, f"el tablero de la prueba quedó escuchando ({info})")
+        url = f"http://127.0.0.1:{info['puerto']}"
+        ok(json.loads(urllib.request.urlopen(urllib.request.Request(url + "/api/latido", headers={"X-Token": info["token"]}), timeout=10).read()).get("ok"), "la ventana avisa que sigue abierta (/api/latido)")
+        try:
+            urllib.request.urlopen(url + "/api/latido", timeout=10); ok(False, "el latido sin token da 403")
+        except urllib.error.HTTPError as e:
+            ok(e.code == 403, "el latido sin token da 403")
+        ico = urllib.request.urlopen(url + "/icono", timeout=10)
+        ok(ico.status == 200 and ico.headers.get("Content-Type", "").startswith("image/"), "sirve el ícono de la ventana")
         req = urllib.request.Request(f"http://127.0.0.1:{info['puerto']}/api/cerrar", b"{}", {"X-Token": info["token"], "Content-Type": "application/json"})
         urllib.request.urlopen(req, timeout=10).read()
         pr.wait(20)

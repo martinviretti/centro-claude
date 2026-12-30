@@ -61,6 +61,10 @@ Sin el plugin tenés el tablero completo: decisiones aplicables, buenas práctic
 
 La primera vez que se abre el tablero (con el plugin o sin él) deja **Centro Claude Code** a mano: un `.lnk` en el escritorio de Windows, un `.desktop` en el escritorio y el menú de Linux, y en macOS una app en `~/Applications` (aparece en Launchpad y Spotlight; el escritorio de Mac está protegido y escribir ahí te pediría un permiso que no pediste). Usa el ícono de la app de escritorio de Claude si la tenés instalada; si no, uno propio. Si lo borrás, no vuelve a aparecer. Para recrearlo: `python plugins/centro/app/servidor.py --datos ~/.centro-claude --acceso` (con el plugin, la carpeta de datos es `~/.claude/plugins/data/centro-centro-claude`). `CENTRO_ACCESO=0` evita que se cree.
 
+### Ventana propia
+
+El tablero abre en su propia ventana, sin pestañas ni barra de direcciones, con el modo app de Edge o Chrome. Si no hay ninguno, abre en tu navegador. Mientras la ventana esté abierta, aunque esté minimizada o la PC se haya suspendido, el tablero no se apaga; se cierra solo media hora después de cerrarla. `CENTRO_VENTANA=0` lo abre en el navegador de siempre. En una pestaña común el navegador puede dormirla si queda mucho tiempo en segundo plano; si pasa, el tablero se apaga a la media hora y se vuelve a abrir con el acceso directo.
+
 ### Mientras Claude trabaja
 
 Cuando un botón le pide algo a Claude (Arreglar, el plan en lote, revisar las prácticas), el panel muestra en vivo la etapa, cuánto lleva y lo último que hizo ("Leyendo la skill X", "Buscando … en la documentación"). Con **Cancelar**, o cerrando el panel, se corta en el momento y no cambia nada.
@@ -80,7 +84,7 @@ La regla de diseño es **Claude propone y el tablero ejecuta**. Claude solo lee:
 | Archivo | Rol |
 |---|---|
 | `plugins/centro/app/recolectar.py` | Relevamiento de solo lectura. De `env` toma solo los nombres de las variables. No lee headers ni tokens de MCP, ni texto de hooks, ni conversaciones. |
-| `plugins/centro/app/servidor.py` | Tablero local: escucha solo en `127.0.0.1` y pide un token por sesión. Llama a `claude -p` en solo lectura y valida sus planes, con reintento. Se apaga solo tras 3 horas sin uso. |
+| `plugins/centro/app/servidor.py` | Tablero local: escucha solo en `127.0.0.1` y pide un token por sesión. Llama a `claude -p` en solo lectura y valida sus planes, con reintento. Abre en su propia ventana (modo app de Edge o Chrome) y no se apaga mientras esa ventana esté abierta, aunque la PC se suspenda; se cierra solo media hora después de cerrarla. |
 | `plugins/centro/app/arreglos.py` | Aplica los arreglos: valida el plan entero antes de escribir, solo toca configuración de Claude Code (CLAUDE.md, skills, agentes, comandos y permisos por clave), guarda respaldo, manda a la papelera en vez de borrar y deshace. |
 | `plugins/centro/app/aplicar.py` | Decisiones rápidas: apaga o prende skills y plugins, y arregla encabezados, con respaldo. |
 | `plugins/centro/app/aviso.py` | Hook de inicio de sesión: tarda milisegundos y nunca falla hacia afuera. |
